@@ -63,9 +63,9 @@ uniform sampler2D uWeatherMaxMip;
 uniform sampler2D uWeatherSDF;
 
 const float PI = 3.14159265359;
-const float CLOUD_BASE = 1.3;
-const float CLOUD_TOP  = 5.2;
-const float MAX_SPAN   = 26.0;
+const float CLOUD_BASE = 1.6;
+const float CLOUD_TOP  = 4.6;
+const float MAX_SPAN   = 24.0;
 
 float hash31(vec3 p) {
   p = fract(p * 0.1031 + uSeed * 0.0173);
@@ -156,7 +156,8 @@ float sampleCloudDensity(
   if (hGrad <= 0.001) return 0.0;
 
   vec3 wind3 = vec3(uTime * 0.34, 0.0, uTime * 0.11);
-  vec3 sp = (p + wind3) * 0.092;
+  // Higher world-space sampling frequency (~2.6x v0.03 initial) for crisp sculpted cumulus puffs
+  vec3 sp = (p + wind3) * 0.24;
 
   float remappedCov = clamp((wCov - uWeatherActiveThresh) / max(1.0 - uWeatherActiveThresh, 0.05), 0.0, 1.0);
   baseFetches++;
@@ -165,23 +166,24 @@ float sampleCloudDensity(
   if (uUseAtlas == 1) {
     vec4 bt = texture(uNoiseAtlas, sp);
     float lf = 0.625 * bt.g + 0.25 * bt.b + 0.125 * bt.a;
-    baseShape = mix(bt.r, lf, 0.28) * hGrad * (0.48 + 0.92 * remappedCov);
+    // Sharper cumulus shaping: clear separation between cloud islands and blue sky
+    baseShape = mix(bt.r, lf, 0.38) * hGrad * (0.58 + 0.88 * remappedCov);
   } else {
-    baseShape = fbm4(sp * 3.1) * hGrad * (0.48 + 0.92 * remappedCov);
+    baseShape = fbm4(sp * 2.4) * hGrad * (0.58 + 0.88 * remappedCov);
   }
 
-  float thresh = mix(0.42, 0.16, uCoverage);
-  float baseDensity = (baseShape - thresh) * 3.15;
+  float thresh = mix(0.50, 0.20, uCoverage);
+  float baseDensity = (baseShape - thresh) * 4.4;
 
-  float erosionAmp = uErosion * (1.0 - h * 0.42);
+  float erosionAmp = uErosion * (1.0 - h * 0.35);
   float maxDelta = 0.0;
-  float minDelta = -erosionAmp * 3.15;
+  float minDelta = -erosionAmp * 4.4;
 
   bool doLod  = (mode == 1 && subMode == 1);
   bool doDual = (mode == 1 && subMode == 2);
 
   if (doLod) {
-    if (baseDensity <= 0.0 || distCam > 20.0) {
+    if (baseDensity <= 0.0 || distCam > 22.0) {
       detailSkips++;
       return clamp(baseDensity, 0.0, 1.0);
     }
@@ -195,12 +197,12 @@ float sampleCloudDensity(
   detailFetches++;
   float detail = 0.0;
   if (uUseAtlas == 1) {
-    vec3 dt = texture(uNoiseAtlas, sp * 3.45 + vec3(0.19, 0.37, 0.11)).gba;
+    vec3 dt = texture(uNoiseAtlas, sp * 3.1 + vec3(0.19, 0.37, 0.11)).gba;
     detail = 0.625 * dt.x + 0.25 * dt.y + 0.125 * dt.z;
   } else {
-    detail = valueNoise3(sp * 11.0);
+    detail = valueNoise3(sp * 8.5);
   }
-  return clamp((baseShape - (1.0 - detail) * erosionAmp - thresh) * 3.15, 0.0, 1.0);
+  return clamp((baseShape - (1.0 - detail) * erosionAmp - thresh) * 4.4, 0.0, 1.0);
 }
 
 float hgPhase(float cosTheta, float g) {
@@ -422,10 +424,31 @@ void main() {
   if (uDiagnostic == 2) { fragColor = vec4(heatMap(float(skippedSteps) / float(max(stepsTaken + skippedSteps, 1))), 1.0); return; }
   if (uDiagnostic == 3) { fragColor = vec4(heatMap(float(detailFetches) / float(max(uSteps, 1))), 1.0); return; }
   if (uDiagnostic == 4) { fragColor = vec4(vec3(cloud.a), 1.0); return; }
+  // Diagnostic 7: Exact linear encoded telemetry for fast CPU Step-Score readback
+  // R = activeSteps/maxSteps, G = skippedSteps/(active+skipped), B = detailFetches/maxSteps
+  if (uDiagnostic == 7) {
+    float r = clamp(float(stepsTaken) / float(max(uSteps, 1)), 0.0, 1.0);
+    float g = clamp(float(skippedSteps) / float(max(stepsTaken + skippedSteps, 1)), 0.0, 1.0);
+    float b = clamp(float(detailFetches) / float(max(uSteps, 1)), 0.0, 1.0);
+    fragColor = vec4(r, g, b, cloud.a);
+    return;
+  }
 
   bool usePhysSky = (uPhysicalSky == 1);
   if (uMode == 4) usePhysSky = (sub == 1);
   vec3 sky = usePhysSky ? physicalSky(rd, sunDir) : simpleSky(rd, sunDir);
+
+  // High-altitude wispy cirrus layer (ES-021 hybrid sky detail) behind volumetric cumulus
+  if (rd.y > 0.04) {
+    vec2 cuv = (rd.xz / max(rd.y, 0.06)) * 0.22 + vec2(uTime * 0.008, uTime * 0.003);
+    float warp = valueNoise3(vec3(cuv * 1.4, 2.7));
+    float streak = valueNoise3(vec3(cuv * vec2(1.1, 4.6) + warp * 0.9, 5.1));
+    float fine   = valueNoise3(vec3(cuv * vec2(2.8, 9.2) + streak * 0.6, 8.3));
+    float cirrus = smoothstep(0.56, 0.92, streak * 0.65 + fine * 0.35) * smoothstep(0.04, 0.24, rd.y);
+    vec3 cirCol = mix(vec3(1.0, 0.72, 0.52), vec3(0.95, 0.97, 1.0), smoothstep(0.04, 0.30, sunDir.y));
+    sky = mix(sky, cirCol, cirrus * 0.28);
+  }
+
   // Crisp physical sun disc added BEFORE cloud compositing so clouds naturally occlude it
   sky += vec3(9.0, 7.2, 5.2) * smoothstep(0.99985, 0.99996, dot(rd, sunDir));
 
@@ -528,9 +551,9 @@ export const EXPERIMENTS = [
 ];
 
 export const LOOK_PRESETS = [
-  { id: "fair",    label: "Fair Cumulus",    elev: 26, azim: 30, cov: 0.50, density: 1.55, shadow: 1.25, silver: 0.45, erosion: 0.25, exposure: 1.05, contrast: 1.12, haze: 0.20, physSky: 1, ground: 1 },
-  { id: "sunset",  label: "Golden Sunset",   elev: 7,  azim: 18, cov: 0.54, density: 1.65, shadow: 1.40, silver: 0.85, erosion: 0.26, exposure: 1.15, contrast: 1.18, haze: 0.16, physSky: 1, ground: 1 },
-  { id: "storm",   label: "Storm Contrast",  elev: 18, azim: -45, cov: 0.72, density: 2.35, shadow: 1.75, silver: 0.30, erosion: 0.28, exposure: 0.92, contrast: 1.32, haze: 0.18, physSky: 1, ground: 1 },
-  { id: "silver",  label: "Silver Lining",   elev: 22, azim: 8,  cov: 0.56, density: 1.85, shadow: 1.55, silver: 1.15, erosion: 0.26, exposure: 1.02, contrast: 1.22, haze: 0.20, physSky: 1, ground: 1 },
-  { id: "overcast",label: "High Overcast",   elev: 40, azim: 45, cov: 0.84, density: 1.50, shadow: 1.05, silver: 0.15, erosion: 0.22, exposure: 1.00, contrast: 1.05, haze: 0.24, physSky: 1, ground: 0 }
+  { id: "fair",    label: "Fair Cumulus",    elev: 26, azim: 24, cov: 0.42, density: 1.95, shadow: 1.35, silver: 0.55, erosion: 0.28, exposure: 1.06, contrast: 1.15, haze: 0.18, physSky: 1, ground: 1 },
+  { id: "sunset",  label: "Golden Sunset",   elev: 7,  azim: 18, cov: 0.46, density: 2.05, shadow: 1.45, silver: 0.90, erosion: 0.28, exposure: 1.16, contrast: 1.20, haze: 0.15, physSky: 1, ground: 1 },
+  { id: "storm",   label: "Storm Contrast",  elev: 18, azim: -45, cov: 0.62, density: 2.55, shadow: 1.85, silver: 0.35, erosion: 0.30, exposure: 0.96, contrast: 1.30, haze: 0.16, physSky: 1, ground: 1 },
+  { id: "silver",  label: "Silver Lining",   elev: 22, azim: 8,  cov: 0.48, density: 2.15, shadow: 1.60, silver: 1.20, erosion: 0.28, exposure: 1.04, contrast: 1.22, haze: 0.18, physSky: 1, ground: 1 },
+  { id: "overcast",label: "High Overcast",   elev: 40, azim: 45, cov: 0.78, density: 1.75, shadow: 1.15, silver: 0.18, erosion: 0.24, exposure: 1.00, contrast: 1.08, haze: 0.22, physSky: 1, ground: 0 }
 ];

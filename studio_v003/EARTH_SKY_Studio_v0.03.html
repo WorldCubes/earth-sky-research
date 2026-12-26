@@ -210,8 +210,8 @@ textarea.code {
         <input id="rngElev" type="range" min="1" max="80" step="1" value="26" />
         <label>Sun Azimuth <span class="val" id="valAzim">30°</span></label>
         <input id="rngAzim" type="range" min="-180" max="180" step="1" value="30" />
-        <label>Cloud Coverage <span class="val" id="valCov">0.50</span></label>
-        <input id="rngCov" type="range" min="0.10" max="0.92" step="0.02" value="0.50" />
+        <label>Cloud Coverage <span class="val" id="valCov">0.42</span></label>
+        <input id="rngCov" type="range" min="0.10" max="0.92" step="0.02" value="0.42" />
         <div class="pills" style="margin-top:6px;">
           <button id="btnGround" class="pill green active">Ground + Shadows</button>
           <button id="btnPhysSky" class="pill green active">Physical Sky</button>
@@ -233,18 +233,21 @@ textarea.code {
         </div>
         <label>Resolution Scale <span class="val" id="valScale">1.00×</span></label>
         <input id="rngScale" type="range" min="0.25" max="1.0" step="0.05" value="1.0" />
+        <label style="margin-top:6px;">FPS Limiter</label>
+        <div class="pills" id="fpsPills"></div>
         <label>Temporal Blend (EXP-07) <span class="val" id="valTemp">0.16</span></label>
         <input id="rngTemp" type="range" min="0.05" max="1.0" step="0.01" value="0.16" />
         <div id="atlasStats" class="math-note mono" style="border-left-color:var(--accent);">Building 3D atlas…</div>
       </div>
 
       <div class="group" style="border-bottom:none;">
-        <h2>Error & Report</h2>
+        <h2>RM Step Score & Report</h2>
         <div class="row" style="margin-top:0;">
+          <button id="btnScore" class="primary">Score Steps</button>
           <button id="btnError">Error vs Ref</button>
-          <button id="btnExportJson">JSON Report</button>
         </div>
-        <div id="metricsBox" class="math-note mono">Click "Error vs Ref" or "Run Matrix".</div>
+        <button id="btnExportJson" style="width:100%;margin-top:5px;">Download JSON Report</button>
+        <div id="metricsBox" class="math-note mono">Click "Score Steps" for measured avg RM steps/pixel.</div>
       </div>
     </aside>
 
@@ -657,9 +660,9 @@ uniform sampler2D uWeatherMaxMip;
 uniform sampler2D uWeatherSDF;
 
 const float PI = 3.14159265359;
-const float CLOUD_BASE = 1.3;
-const float CLOUD_TOP  = 5.2;
-const float MAX_SPAN   = 26.0;
+const float CLOUD_BASE = 1.6;
+const float CLOUD_TOP  = 4.6;
+const float MAX_SPAN   = 24.0;
 
 float hash31(vec3 p) {
   p = fract(p * 0.1031 + uSeed * 0.0173);
@@ -750,7 +753,8 @@ float sampleCloudDensity(
   if (hGrad <= 0.001) return 0.0;
 
   vec3 wind3 = vec3(uTime * 0.34, 0.0, uTime * 0.11);
-  vec3 sp = (p + wind3) * 0.092;
+  // Higher world-space sampling frequency (~2.6x v0.03 initial) for crisp sculpted cumulus puffs
+  vec3 sp = (p + wind3) * 0.24;
 
   float remappedCov = clamp((wCov - uWeatherActiveThresh) / max(1.0 - uWeatherActiveThresh, 0.05), 0.0, 1.0);
   baseFetches++;
@@ -759,23 +763,24 @@ float sampleCloudDensity(
   if (uUseAtlas == 1) {
     vec4 bt = texture(uNoiseAtlas, sp);
     float lf = 0.625 * bt.g + 0.25 * bt.b + 0.125 * bt.a;
-    baseShape = mix(bt.r, lf, 0.28) * hGrad * (0.48 + 0.92 * remappedCov);
+    // Sharper cumulus shaping: clear separation between cloud islands and blue sky
+    baseShape = mix(bt.r, lf, 0.38) * hGrad * (0.58 + 0.88 * remappedCov);
   } else {
-    baseShape = fbm4(sp * 3.1) * hGrad * (0.48 + 0.92 * remappedCov);
+    baseShape = fbm4(sp * 2.4) * hGrad * (0.58 + 0.88 * remappedCov);
   }
 
-  float thresh = mix(0.42, 0.16, uCoverage);
-  float baseDensity = (baseShape - thresh) * 3.15;
+  float thresh = mix(0.50, 0.20, uCoverage);
+  float baseDensity = (baseShape - thresh) * 4.4;
 
-  float erosionAmp = uErosion * (1.0 - h * 0.42);
+  float erosionAmp = uErosion * (1.0 - h * 0.35);
   float maxDelta = 0.0;
-  float minDelta = -erosionAmp * 3.15;
+  float minDelta = -erosionAmp * 4.4;
 
   bool doLod  = (mode == 1 && subMode == 1);
   bool doDual = (mode == 1 && subMode == 2);
 
   if (doLod) {
-    if (baseDensity <= 0.0 || distCam > 20.0) {
+    if (baseDensity <= 0.0 || distCam > 22.0) {
       detailSkips++;
       return clamp(baseDensity, 0.0, 1.0);
     }
@@ -789,12 +794,12 @@ float sampleCloudDensity(
   detailFetches++;
   float detail = 0.0;
   if (uUseAtlas == 1) {
-    vec3 dt = texture(uNoiseAtlas, sp * 3.45 + vec3(0.19, 0.37, 0.11)).gba;
+    vec3 dt = texture(uNoiseAtlas, sp * 3.1 + vec3(0.19, 0.37, 0.11)).gba;
     detail = 0.625 * dt.x + 0.25 * dt.y + 0.125 * dt.z;
   } else {
-    detail = valueNoise3(sp * 11.0);
+    detail = valueNoise3(sp * 8.5);
   }
-  return clamp((baseShape - (1.0 - detail) * erosionAmp - thresh) * 3.15, 0.0, 1.0);
+  return clamp((baseShape - (1.0 - detail) * erosionAmp - thresh) * 4.4, 0.0, 1.0);
 }
 
 float hgPhase(float cosTheta, float g) {
@@ -1016,10 +1021,31 @@ void main() {
   if (uDiagnostic == 2) { fragColor = vec4(heatMap(float(skippedSteps) / float(max(stepsTaken + skippedSteps, 1))), 1.0); return; }
   if (uDiagnostic == 3) { fragColor = vec4(heatMap(float(detailFetches) / float(max(uSteps, 1))), 1.0); return; }
   if (uDiagnostic == 4) { fragColor = vec4(vec3(cloud.a), 1.0); return; }
+  // Diagnostic 7: Exact linear encoded telemetry for fast CPU Step-Score readback
+  // R = activeSteps/maxSteps, G = skippedSteps/(active+skipped), B = detailFetches/maxSteps
+  if (uDiagnostic == 7) {
+    float r = clamp(float(stepsTaken) / float(max(uSteps, 1)), 0.0, 1.0);
+    float g = clamp(float(skippedSteps) / float(max(stepsTaken + skippedSteps, 1)), 0.0, 1.0);
+    float b = clamp(float(detailFetches) / float(max(uSteps, 1)), 0.0, 1.0);
+    fragColor = vec4(r, g, b, cloud.a);
+    return;
+  }
 
   bool usePhysSky = (uPhysicalSky == 1);
   if (uMode == 4) usePhysSky = (sub == 1);
   vec3 sky = usePhysSky ? physicalSky(rd, sunDir) : simpleSky(rd, sunDir);
+
+  // High-altitude wispy cirrus layer (ES-021 hybrid sky detail) behind volumetric cumulus
+  if (rd.y > 0.04) {
+    vec2 cuv = (rd.xz / max(rd.y, 0.06)) * 0.22 + vec2(uTime * 0.008, uTime * 0.003);
+    float warp = valueNoise3(vec3(cuv * 1.4, 2.7));
+    float streak = valueNoise3(vec3(cuv * vec2(1.1, 4.6) + warp * 0.9, 5.1));
+    float fine   = valueNoise3(vec3(cuv * vec2(2.8, 9.2) + streak * 0.6, 8.3));
+    float cirrus = smoothstep(0.56, 0.92, streak * 0.65 + fine * 0.35) * smoothstep(0.04, 0.24, rd.y);
+    vec3 cirCol = mix(vec3(1.0, 0.72, 0.52), vec3(0.95, 0.97, 1.0), smoothstep(0.04, 0.30, sunDir.y));
+    sky = mix(sky, cirCol, cirrus * 0.28);
+  }
+
   // Crisp physical sun disc added BEFORE cloud compositing so clouds naturally occlude it
   sky += vec3(9.0, 7.2, 5.2) * smoothstep(0.99985, 0.99996, dot(rd, sunDir));
 
@@ -1122,11 +1148,11 @@ const EXPERIMENTS = [
 ];
 
 const LOOK_PRESETS = [
-  { id: "fair",    label: "Fair Cumulus",    elev: 26, azim: 30, cov: 0.50, density: 1.55, shadow: 1.25, silver: 0.45, erosion: 0.25, exposure: 1.05, contrast: 1.12, haze: 0.20, physSky: 1, ground: 1 },
-  { id: "sunset",  label: "Golden Sunset",   elev: 7,  azim: 18, cov: 0.54, density: 1.65, shadow: 1.40, silver: 0.85, erosion: 0.26, exposure: 1.15, contrast: 1.18, haze: 0.16, physSky: 1, ground: 1 },
-  { id: "storm",   label: "Storm Contrast",  elev: 18, azim: -45, cov: 0.72, density: 2.35, shadow: 1.75, silver: 0.30, erosion: 0.28, exposure: 0.92, contrast: 1.32, haze: 0.18, physSky: 1, ground: 1 },
-  { id: "silver",  label: "Silver Lining",   elev: 22, azim: 8,  cov: 0.56, density: 1.85, shadow: 1.55, silver: 1.15, erosion: 0.26, exposure: 1.02, contrast: 1.22, haze: 0.20, physSky: 1, ground: 1 },
-  { id: "overcast",label: "High Overcast",   elev: 40, azim: 45, cov: 0.84, density: 1.50, shadow: 1.05, silver: 0.15, erosion: 0.22, exposure: 1.00, contrast: 1.05, haze: 0.24, physSky: 1, ground: 0 }
+  { id: "fair",    label: "Fair Cumulus",    elev: 26, azim: 24, cov: 0.42, density: 1.95, shadow: 1.35, silver: 0.55, erosion: 0.28, exposure: 1.06, contrast: 1.15, haze: 0.18, physSky: 1, ground: 1 },
+  { id: "sunset",  label: "Golden Sunset",   elev: 7,  azim: 18, cov: 0.46, density: 2.05, shadow: 1.45, silver: 0.90, erosion: 0.28, exposure: 1.16, contrast: 1.20, haze: 0.15, physSky: 1, ground: 1 },
+  { id: "storm",   label: "Storm Contrast",  elev: 18, azim: -45, cov: 0.62, density: 2.55, shadow: 1.85, silver: 0.35, erosion: 0.30, exposure: 0.96, contrast: 1.30, haze: 0.16, physSky: 1, ground: 1 },
+  { id: "silver",  label: "Silver Lining",   elev: 22, azim: 8,  cov: 0.48, density: 2.15, shadow: 1.60, silver: 1.20, erosion: 0.28, exposure: 1.04, contrast: 1.22, haze: 0.18, physSky: 1, ground: 1 },
+  { id: "overcast",label: "High Overcast",   elev: 40, azim: 45, cov: 0.78, density: 1.75, shadow: 1.15, silver: 0.18, erosion: 0.24, exposure: 1.00, contrast: 1.08, haze: 0.22, physSky: 1, ground: 0 }
 ];
 
 
@@ -1135,6 +1161,13 @@ const LOOK_PRESETS = [
 
 const DEFAULT_FRAG = `#version 300 es\n${COMMON_GLSL}\n${CLOUD_FRAG_BODY}`;
 const STEP_OPTIONS = [8, 16, 32, 64, 128, 256];
+const FPS_OPTIONS = [
+  { value: 0, label: "Unlim" },
+  { value: 60, label: "60" },
+  { value: 30, label: "30" },
+  { value: 20, label: "20" },
+  { value: 15, label: "15" }
+];
 const DIAG_OPTIONS = [
   { id: 0, label: "Beauty" },
   { id: 1, label: "Steps" },
@@ -1169,13 +1202,14 @@ let lastBenchReport = null;
 
 const state = {
   expIdx: 0, subMode: 1, leftSub: 0, rightSub: 1, split: 0.5, splitEnable: false,
-  useAtlas: 1, atlasSize: 64, steps: 64, scale: 1.0, diag: 0,
+  useAtlas: 1, atlasSize: 64, steps: 64, scale: 1.0, diag: 0, fpsCap: 0,
   camKey: "cumulus", yaw: 0.22, pitch: 0.26, camPos: [0, 0.7, 0],
-  seed: 42, elev: 26, azim: 30, coverage: 0.50,
-  exposure: 1.05, contrast: 1.12, density: 1.55, shadowDepth: 1.25, silver: 0.45, erosion: 0.25, horizonFade: 0.20,
+  seed: 42, elev: 26, azim: 24, coverage: 0.42,
+  exposure: 1.06, contrast: 1.15, density: 1.95, shadowDepth: 1.35, silver: 0.55, erosion: 0.28, horizonFade: 0.18,
   physicalSky: 1, groundEnable: 1, temporalBlend: 0.16,
   paused: false, time: 0.0, frameIndex: 0, resetHistory: 1, editorOpen: false
 };
+let fboScore = null, texScore = null, lastStepScore = null;
 
 const vao = gl.createVertexArray();
 gl.bindVertexArray(vao);
@@ -1431,6 +1465,73 @@ function imageError(a, b) {
   };
 }
 
+function measureStepScore(override = null) {
+  const sw = 64, sh = 36;
+  if (!fboScore) {
+    const rt = createRT(sw, sh);
+    fboScore = rt.fbo; texScore = rt.tex;
+  }
+  const prevW = canvas.width, prevH = canvas.height;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fboScore);
+  gl.viewport(0, 0, sw, sh);
+  const exp = EXPERIMENTS[override?.expIdx ?? state.expIdx];
+  gl.useProgram(cloudProg);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, texAtlas); gl.uniform1i(uCloud.uNoiseAtlas, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texWeather); gl.uniform1i(uCloud.uWeather, 1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texMaxMip); gl.uniform1i(uCloud.uWeatherMaxMip, 2);
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texSDF); gl.uniform1i(uCloud.uWeatherSDF, 3);
+  gl.uniform2f(uCloud.uResolution, sw, sh);
+  gl.uniform1f(uCloud.uTime, override?.time ?? state.time);
+  gl.uniform1f(uCloud.uSeed, override?.seed ?? state.seed);
+  gl.uniform3fv(uCloud.uCameraPos, override?.camPos ?? state.camPos);
+  gl.uniform1f(uCloud.uYaw, override?.yaw ?? state.yaw);
+  gl.uniform1f(uCloud.uPitch, override?.pitch ?? state.pitch);
+  gl.uniform1f(uCloud.uSunElev, override?.elev ?? state.elev);
+  gl.uniform1f(uCloud.uSunAzim, override?.azim ?? state.azim);
+  gl.uniform1f(uCloud.uCoverage, override?.coverage ?? state.coverage);
+  gl.uniform1i(uCloud.uSteps, override?.steps ?? state.steps);
+  gl.uniform1i(uCloud.uMode, exp.mode);
+  gl.uniform1i(uCloud.uSubMode, override?.subMode ?? state.subMode);
+  gl.uniform1i(uCloud.uUseAtlas, override?.useAtlas ?? state.useAtlas);
+  gl.uniform1i(uCloud.uDiagnostic, 7);
+  gl.uniform1i(uCloud.uSplitEnable, 0);
+  gl.uniform1i(uCloud.uFrameIndex, state.frameIndex);
+  gl.uniform1f(uCloud.uWeatherWorldSize, WEATHER_WORLD_SIZE);
+  gl.uniform1f(uCloud.uSdfMaxWorld, SDF_MAX_WORLD);
+  gl.uniform1f(uCloud.uWeatherActiveThresh, accelObj.activeThreshold);
+  gl.uniform1f(uCloud.uCellWorld, accelObj.cellWorld);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  const buf = new Uint8Array(sw * sh * 4);
+  gl.readPixels(0, 0, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, prevW, prevH);
+
+  let sumR = 0, sumG = 0, sumB = 0, maxR = 0;
+  const maxSt = override?.steps ?? state.steps;
+  const count = sw * sh;
+  for (let i = 0; i < buf.length; i += 4) {
+    const r = buf[i] / 255;
+    sumR += r;
+    sumG += buf[i + 1] / 255;
+    sumB += buf[i + 2] / 255;
+    if (r > maxR) maxR = r;
+  }
+  const avgActive = +(sumR / count * maxSt).toFixed(1);
+  const peakActive = Math.round(maxR * maxSt);
+  const skipPct = +(sumG / count * 100).toFixed(1);
+  const avgDetail = +(sumB / count * maxSt).toFixed(1);
+  const savedPct = +Math.max(0, (1 - avgActive / Math.max(maxSt, 1)) * 100).toFixed(1);
+  const score = { maxSteps: maxSt, avgActiveSteps: avgActive, peakSteps: peakActive, skipPct, avgDetailFetches: avgDetail, savedVsBudgetPct: savedPct };
+  if (!override) {
+    lastStepScore = score;
+    $("metricsBox").textContent =
+      `Avg RM: ${avgActive} / ${maxSt} steps (${savedPct}% under cap)\n` +
+      `Peak: ${peakActive}s | Void Skip: ${skipPct}% | Detail: ${avgDetail}/px`;
+  }
+  return score;
+}
+
 function measureErrorVsRef() {
   const exp = EXPERIMENTS[state.expIdx];
   const refOverride = exp.id === "EXP-03"
@@ -1464,7 +1565,8 @@ function runMatrix() {
       gl.finish();
       const cpuSyncMs = (performance.now() - t0) / 4;
       const err = imageError(readPixels(), refBuf);
-      results.push({ experiment: exp.id, variant: sm.label, steps: cfg.steps, cpuSyncMs: +cpuSyncMs.toFixed(2), ...err });
+      const stepStats = measureStepScore({ expIdx: cfg.expIdx, subMode: sm.id, steps: cfg.steps, time: fixedTime });
+      results.push({ experiment: exp.id, variant: sm.label, steps: cfg.steps, cpuSyncMs: +cpuSyncMs.toFixed(2), ...stepStats, ...err });
     }
   }
   lastBenchReport = {
@@ -1508,6 +1610,9 @@ function syncUI() {
   makePills($("stepsPills"), STEP_OPTIONS.map((s) => ({ value: s, label: String(s) })), state.steps, (v) => {
     state.steps = v; state.resetHistory = 1; syncUI();
   });
+  makePills($("fpsPills"), FPS_OPTIONS, state.fpsCap, (v) => {
+    state.fpsCap = v; syncUI();
+  }, "amber");
   makePills($("diagPills"), DIAG_OPTIONS.map((d) => ({ value: d.id, label: d.label })), state.diag, (v) => {
     state.diag = v; syncUI();
   }, "green");
@@ -1611,6 +1716,7 @@ $("btnToggleEditor").onclick = toggleEditor;
 $("btnCompile").onclick = () => applyCompile($("txtShader").value);
 $("btnResetShader").onclick = () => { $("txtShader").value = DEFAULT_FRAG; applyCompile(DEFAULT_FRAG); };
 $("btnError").onclick = measureErrorVsRef;
+$("btnScore").onclick = () => measureStepScore();
 $("btnBenchmark").onclick = runMatrix;
 $("btnScreenshot").onclick = () => {
   const a = document.createElement("a");
@@ -1681,11 +1787,19 @@ window.addEventListener("keydown", (e) => {
   else if (e.key.toLowerCase() === "r") { const cam = CAMERAS.cumulus; state.camKey = "cumulus"; state.yaw = cam.yaw; state.pitch = cam.pitch; state.resetHistory = 1; syncUI(); }
 });
 
-// Main loop
-let pendingQuery = null, gpuMs = null, lastT = performance.now();
+// Main loop with optional FPS limiter
+let pendingQuery = null, gpuMs = null, lastT = performance.now(), lastRenderT = 0, emaFps = 0;
 function frame(now) {
-  const dt = Math.min(0.05, (now - lastT) / 1000);
+  requestAnimationFrame(frame);
+  if (state.fpsCap > 0) {
+    const minInterval = 1000 / state.fpsCap;
+    if (now - lastRenderT < minInterval - 1.0) return;
+  }
+  const dt = Math.min(0.1, (now - lastT) / 1000);
   lastT = now;
+  const realDt = now - lastRenderT;
+  lastRenderT = now;
+  if (realDt > 0 && realDt < 2000) emaFps = emaFps ? emaFps * 0.88 + (1000 / realDt) * 0.12 : 1000 / realDt;
   if (!state.paused) state.time += dt;
   state.frameIndex++;
 
@@ -1704,10 +1818,11 @@ function frame(now) {
   if (q) { gl.endQuery(timerExt.TIME_ELAPSED_EXT); pendingQuery = q; }
   const cpuMs = performance.now() - c0;
 
+  const capStr = state.fpsCap > 0 ? `cap ${state.fpsCap}` : "unlim";
+  const rmStr = lastStepScore ? ` | Avg RM: ${lastStepScore.avgActiveSteps}/${lastStepScore.maxSteps} (${lastStepScore.savedVsBudgetPct}% saved)` : "";
   $("hud").textContent =
-    `${EXPERIMENTS[state.expIdx].id} | ${state.useAtlas ? "Atlas " + atlasObj.size + "³" : "fbm4"} | ${canvas.width}×${canvas.height} | ${state.steps}s\n` +
-    `GPU: ${gpuMs != null ? gpuMs.toFixed(2) + " ms" : "n/a"} | CPU: ${cpuMs.toFixed(2)} ms | seed: ${state.seed}`;
-  requestAnimationFrame(frame);
+    `${EXPERIMENTS[state.expIdx].id} | ${state.useAtlas ? "Atlas " + atlasObj.size + "³" : "fbm4"} | ${canvas.width}×${canvas.height} | ${state.steps}s | ${emaFps.toFixed(0)} FPS (${capStr})\n` +
+    `GPU: ${gpuMs != null ? gpuMs.toFixed(2) + " ms" : "n/a"} | CPU: ${cpuMs.toFixed(2)} ms | seed: ${state.seed}${rmStr}`;
 }
 requestAnimationFrame(frame);
 

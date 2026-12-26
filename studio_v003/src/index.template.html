@@ -74,8 +74,8 @@
         <input id="rngElev" type="range" min="1" max="80" step="1" value="26" />
         <label>Sun Azimuth <span class="val" id="valAzim">30°</span></label>
         <input id="rngAzim" type="range" min="-180" max="180" step="1" value="30" />
-        <label>Cloud Coverage <span class="val" id="valCov">0.50</span></label>
-        <input id="rngCov" type="range" min="0.10" max="0.92" step="0.02" value="0.50" />
+        <label>Cloud Coverage <span class="val" id="valCov">0.42</span></label>
+        <input id="rngCov" type="range" min="0.10" max="0.92" step="0.02" value="0.42" />
         <div class="pills" style="margin-top:6px;">
           <button id="btnGround" class="pill green active">Ground + Shadows</button>
           <button id="btnPhysSky" class="pill green active">Physical Sky</button>
@@ -97,18 +97,21 @@
         </div>
         <label>Resolution Scale <span class="val" id="valScale">1.00×</span></label>
         <input id="rngScale" type="range" min="0.25" max="1.0" step="0.05" value="1.0" />
+        <label style="margin-top:6px;">FPS Limiter</label>
+        <div class="pills" id="fpsPills"></div>
         <label>Temporal Blend (EXP-07) <span class="val" id="valTemp">0.16</span></label>
         <input id="rngTemp" type="range" min="0.05" max="1.0" step="0.01" value="0.16" />
         <div id="atlasStats" class="math-note mono" style="border-left-color:var(--accent);">Building 3D atlas…</div>
       </div>
 
       <div class="group" style="border-bottom:none;">
-        <h2>Error & Report</h2>
+        <h2>RM Step Score & Report</h2>
         <div class="row" style="margin-top:0;">
+          <button id="btnScore" class="primary">Score Steps</button>
           <button id="btnError">Error vs Ref</button>
-          <button id="btnExportJson">JSON Report</button>
         </div>
-        <div id="metricsBox" class="math-note mono">Click "Error vs Ref" or "Run Matrix".</div>
+        <button id="btnExportJson" style="width:100%;margin-top:5px;">Download JSON Report</button>
+        <div id="metricsBox" class="math-note mono">Click "Score Steps" for measured avg RM steps/pixel.</div>
       </div>
     </aside>
 

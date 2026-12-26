@@ -7,6 +7,13 @@ import { VERTEX_SHADER, COMMON_GLSL, CLOUD_FRAG_BODY, TEMPORAL_FRAG, EXPERIMENTS
 
 const DEFAULT_FRAG = `#version 300 es\n${COMMON_GLSL}\n${CLOUD_FRAG_BODY}`;
 const STEP_OPTIONS = [8, 16, 32, 64, 128, 256];
+const FPS_OPTIONS = [
+  { value: 0, label: "Unlim" },
+  { value: 60, label: "60" },
+  { value: 30, label: "30" },
+  { value: 20, label: "20" },
+  { value: 15, label: "15" }
+];
 const DIAG_OPTIONS = [
   { id: 0, label: "Beauty" },
   { id: 1, label: "Steps" },
@@ -41,13 +48,14 @@ let lastBenchReport = null;
 
 const state = {
   expIdx: 0, subMode: 1, leftSub: 0, rightSub: 1, split: 0.5, splitEnable: false,
-  useAtlas: 1, atlasSize: 64, steps: 64, scale: 1.0, diag: 0,
+  useAtlas: 1, atlasSize: 64, steps: 64, scale: 1.0, diag: 0, fpsCap: 0,
   camKey: "cumulus", yaw: 0.22, pitch: 0.26, camPos: [0, 0.7, 0],
-  seed: 42, elev: 26, azim: 30, coverage: 0.50,
-  exposure: 1.05, contrast: 1.12, density: 1.55, shadowDepth: 1.25, silver: 0.45, erosion: 0.25, horizonFade: 0.20,
+  seed: 42, elev: 26, azim: 24, coverage: 0.42,
+  exposure: 1.06, contrast: 1.15, density: 1.95, shadowDepth: 1.35, silver: 0.55, erosion: 0.28, horizonFade: 0.18,
   physicalSky: 1, groundEnable: 1, temporalBlend: 0.16,
   paused: false, time: 0.0, frameIndex: 0, resetHistory: 1, editorOpen: false
 };
+let fboScore = null, texScore = null, lastStepScore = null;
 
 const vao = gl.createVertexArray();
 gl.bindVertexArray(vao);
@@ -303,6 +311,73 @@ function imageError(a, b) {
   };
 }
 
+function measureStepScore(override = null) {
+  const sw = 64, sh = 36;
+  if (!fboScore) {
+    const rt = createRT(sw, sh);
+    fboScore = rt.fbo; texScore = rt.tex;
+  }
+  const prevW = canvas.width, prevH = canvas.height;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fboScore);
+  gl.viewport(0, 0, sw, sh);
+  const exp = EXPERIMENTS[override?.expIdx ?? state.expIdx];
+  gl.useProgram(cloudProg);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, texAtlas); gl.uniform1i(uCloud.uNoiseAtlas, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texWeather); gl.uniform1i(uCloud.uWeather, 1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texMaxMip); gl.uniform1i(uCloud.uWeatherMaxMip, 2);
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texSDF); gl.uniform1i(uCloud.uWeatherSDF, 3);
+  gl.uniform2f(uCloud.uResolution, sw, sh);
+  gl.uniform1f(uCloud.uTime, override?.time ?? state.time);
+  gl.uniform1f(uCloud.uSeed, override?.seed ?? state.seed);
+  gl.uniform3fv(uCloud.uCameraPos, override?.camPos ?? state.camPos);
+  gl.uniform1f(uCloud.uYaw, override?.yaw ?? state.yaw);
+  gl.uniform1f(uCloud.uPitch, override?.pitch ?? state.pitch);
+  gl.uniform1f(uCloud.uSunElev, override?.elev ?? state.elev);
+  gl.uniform1f(uCloud.uSunAzim, override?.azim ?? state.azim);
+  gl.uniform1f(uCloud.uCoverage, override?.coverage ?? state.coverage);
+  gl.uniform1i(uCloud.uSteps, override?.steps ?? state.steps);
+  gl.uniform1i(uCloud.uMode, exp.mode);
+  gl.uniform1i(uCloud.uSubMode, override?.subMode ?? state.subMode);
+  gl.uniform1i(uCloud.uUseAtlas, override?.useAtlas ?? state.useAtlas);
+  gl.uniform1i(uCloud.uDiagnostic, 7);
+  gl.uniform1i(uCloud.uSplitEnable, 0);
+  gl.uniform1i(uCloud.uFrameIndex, state.frameIndex);
+  gl.uniform1f(uCloud.uWeatherWorldSize, WEATHER_WORLD_SIZE);
+  gl.uniform1f(uCloud.uSdfMaxWorld, SDF_MAX_WORLD);
+  gl.uniform1f(uCloud.uWeatherActiveThresh, accelObj.activeThreshold);
+  gl.uniform1f(uCloud.uCellWorld, accelObj.cellWorld);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  const buf = new Uint8Array(sw * sh * 4);
+  gl.readPixels(0, 0, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, prevW, prevH);
+
+  let sumR = 0, sumG = 0, sumB = 0, maxR = 0;
+  const maxSt = override?.steps ?? state.steps;
+  const count = sw * sh;
+  for (let i = 0; i < buf.length; i += 4) {
+    const r = buf[i] / 255;
+    sumR += r;
+    sumG += buf[i + 1] / 255;
+    sumB += buf[i + 2] / 255;
+    if (r > maxR) maxR = r;
+  }
+  const avgActive = +(sumR / count * maxSt).toFixed(1);
+  const peakActive = Math.round(maxR * maxSt);
+  const skipPct = +(sumG / count * 100).toFixed(1);
+  const avgDetail = +(sumB / count * maxSt).toFixed(1);
+  const savedPct = +Math.max(0, (1 - avgActive / Math.max(maxSt, 1)) * 100).toFixed(1);
+  const score = { maxSteps: maxSt, avgActiveSteps: avgActive, peakSteps: peakActive, skipPct, avgDetailFetches: avgDetail, savedVsBudgetPct: savedPct };
+  if (!override) {
+    lastStepScore = score;
+    $("metricsBox").textContent =
+      `Avg RM: ${avgActive} / ${maxSt} steps (${savedPct}% under cap)\n` +
+      `Peak: ${peakActive}s | Void Skip: ${skipPct}% | Detail: ${avgDetail}/px`;
+  }
+  return score;
+}
+
 function measureErrorVsRef() {
   const exp = EXPERIMENTS[state.expIdx];
   const refOverride = exp.id === "EXP-03"
@@ -336,7 +411,8 @@ function runMatrix() {
       gl.finish();
       const cpuSyncMs = (performance.now() - t0) / 4;
       const err = imageError(readPixels(), refBuf);
-      results.push({ experiment: exp.id, variant: sm.label, steps: cfg.steps, cpuSyncMs: +cpuSyncMs.toFixed(2), ...err });
+      const stepStats = measureStepScore({ expIdx: cfg.expIdx, subMode: sm.id, steps: cfg.steps, time: fixedTime });
+      results.push({ experiment: exp.id, variant: sm.label, steps: cfg.steps, cpuSyncMs: +cpuSyncMs.toFixed(2), ...stepStats, ...err });
     }
   }
   lastBenchReport = {
@@ -380,6 +456,9 @@ function syncUI() {
   makePills($("stepsPills"), STEP_OPTIONS.map((s) => ({ value: s, label: String(s) })), state.steps, (v) => {
     state.steps = v; state.resetHistory = 1; syncUI();
   });
+  makePills($("fpsPills"), FPS_OPTIONS, state.fpsCap, (v) => {
+    state.fpsCap = v; syncUI();
+  }, "amber");
   makePills($("diagPills"), DIAG_OPTIONS.map((d) => ({ value: d.id, label: d.label })), state.diag, (v) => {
     state.diag = v; syncUI();
   }, "green");
@@ -483,6 +562,7 @@ $("btnToggleEditor").onclick = toggleEditor;
 $("btnCompile").onclick = () => applyCompile($("txtShader").value);
 $("btnResetShader").onclick = () => { $("txtShader").value = DEFAULT_FRAG; applyCompile(DEFAULT_FRAG); };
 $("btnError").onclick = measureErrorVsRef;
+$("btnScore").onclick = () => measureStepScore();
 $("btnBenchmark").onclick = runMatrix;
 $("btnScreenshot").onclick = () => {
   const a = document.createElement("a");
@@ -553,11 +633,19 @@ window.addEventListener("keydown", (e) => {
   else if (e.key.toLowerCase() === "r") { const cam = CAMERAS.cumulus; state.camKey = "cumulus"; state.yaw = cam.yaw; state.pitch = cam.pitch; state.resetHistory = 1; syncUI(); }
 });
 
-// Main loop
-let pendingQuery = null, gpuMs = null, lastT = performance.now();
+// Main loop with optional FPS limiter
+let pendingQuery = null, gpuMs = null, lastT = performance.now(), lastRenderT = 0, emaFps = 0;
 function frame(now) {
-  const dt = Math.min(0.05, (now - lastT) / 1000);
+  requestAnimationFrame(frame);
+  if (state.fpsCap > 0) {
+    const minInterval = 1000 / state.fpsCap;
+    if (now - lastRenderT < minInterval - 1.0) return;
+  }
+  const dt = Math.min(0.1, (now - lastT) / 1000);
   lastT = now;
+  const realDt = now - lastRenderT;
+  lastRenderT = now;
+  if (realDt > 0 && realDt < 2000) emaFps = emaFps ? emaFps * 0.88 + (1000 / realDt) * 0.12 : 1000 / realDt;
   if (!state.paused) state.time += dt;
   state.frameIndex++;
 
@@ -576,9 +664,10 @@ function frame(now) {
   if (q) { gl.endQuery(timerExt.TIME_ELAPSED_EXT); pendingQuery = q; }
   const cpuMs = performance.now() - c0;
 
+  const capStr = state.fpsCap > 0 ? `cap ${state.fpsCap}` : "unlim";
+  const rmStr = lastStepScore ? ` | Avg RM: ${lastStepScore.avgActiveSteps}/${lastStepScore.maxSteps} (${lastStepScore.savedVsBudgetPct}% saved)` : "";
   $("hud").textContent =
-    `${EXPERIMENTS[state.expIdx].id} | ${state.useAtlas ? "Atlas " + atlasObj.size + "³" : "fbm4"} | ${canvas.width}×${canvas.height} | ${state.steps}s\n` +
-    `GPU: ${gpuMs != null ? gpuMs.toFixed(2) + " ms" : "n/a"} | CPU: ${cpuMs.toFixed(2)} ms | seed: ${state.seed}`;
-  requestAnimationFrame(frame);
+    `${EXPERIMENTS[state.expIdx].id} | ${state.useAtlas ? "Atlas " + atlasObj.size + "³" : "fbm4"} | ${canvas.width}×${canvas.height} | ${state.steps}s | ${emaFps.toFixed(0)} FPS (${capStr})\n` +
+    `GPU: ${gpuMs != null ? gpuMs.toFixed(2) + " ms" : "n/a"} | CPU: ${cpuMs.toFixed(2)} ms | seed: ${state.seed}${rmStr}`;
 }
 requestAnimationFrame(frame);

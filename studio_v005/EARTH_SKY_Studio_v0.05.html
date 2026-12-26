@@ -1,0 +1,2279 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>EARTH SKY Studio v0.05 — Living Weather & 3D Flight</title>
+  <style>
+:root {
+  --bg: #080c13;
+  --panel: #101624;
+  --panel2: #0b101b;
+  --border: #233046;
+  --text: #e6edf7;
+  --muted: #8ca0be;
+  --accent: #38bdf8;
+  --accent2: #f5b942;
+  --good: #34d399;
+  --bad: #f87171;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%; width: 100%;
+  background: var(--bg); color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  font-size: 12px; overflow: hidden;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 316px 1fr 0px;
+  grid-template-rows: 42px 1fr;
+  height: 100vh; width: 100vw;
+  transition: grid-template-columns 0.16s ease;
+}
+.layout.editor-open {
+  grid-template-columns: 316px 1fr 370px;
+}
+header {
+  grid-column: 1 / 4;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--border);
+  gap: 8px; min-width: 0;
+}
+header .left-h { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
+header h1 { font-size: 13.5px; margin: 0; letter-spacing: 0.03em; }
+header .badge {
+  font-size: 10.5px; color: var(--good); border: 1px solid var(--good);
+  border-radius: 999px; padding: 1px 7px;
+}
+header .right-h { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+header .gpu-tag { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.panel {
+  background: var(--panel); overflow-y: auto; padding: 10px 10px 26px 10px;
+  border-right: 1px solid var(--border);
+}
+.panel.right {
+  border-right: none; border-left: 1px solid var(--border);
+  overflow: hidden; display: flex; flex-direction: column; padding: 0;
+}
+.layout.editor-open .panel.right { padding: 10px; overflow-y: auto; }
+.viewport {
+  position: relative; background: #000; overflow: hidden; min-width: 0;
+}
+canvas { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+canvas:active { cursor: grabbing; }
+canvas.split-hover { cursor: ew-resize; }
+.hud {
+  position: absolute; top: 10px; left: 10px;
+  background: rgba(8, 12, 19, 0.78); backdrop-filter: blur(5px);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px;
+  pointer-events: none; line-height: 1.45; white-space: pre;
+}
+.bottom-bar {
+  position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 7px; flex-wrap: nowrap;
+  background: rgba(8, 12, 19, 0.86); backdrop-filter: blur(6px);
+  border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px;
+  max-width: calc(100% - 24px); overflow-x: auto; box-shadow: 0 4px 18px rgba(0,0,0,0.45);
+}
+.bottom-bar .sep { width: 1px; height: 18px; background: var(--border); flex-shrink: 0; }
+.bottom-bar .lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; flex-shrink: 0; }
+.group { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.group h2 { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 6px 0; display: flex; justify-content: space-between; align-items: center; }
+label { display: flex; justify-content: space-between; align-items: center; margin: 4px 0 2px; color: var(--text); font-size: 11.5px; }
+label span.val { color: var(--accent); font-family: ui-monospace, monospace; font-size: 10.5px; }
+input[type="text"], input[type="number"] {
+  width: 100%; background: var(--panel2); color: var(--text);
+  border: 1px solid var(--border); border-radius: 5px; padding: 4px 7px; font-size: 11.5px;
+}
+input[type="range"] { width: 100%; accent-color: var(--accent); height: 14px; margin: 0; cursor: pointer; }
+button {
+  cursor: pointer; background: #162236; color: var(--text);
+  border: 1px solid #2b3f5e; border-radius: 5px; padding: 4px 8px;
+  font-size: 11px; font-weight: 600; transition: background 0.1s, border-color 0.1s;
+  white-space: nowrap;
+}
+button:hover { background: #20314d; border-color: #3f5d8a; }
+button.primary { background: #0284c7; border-color: #38bdf8; color: #fff; }
+button.primary:hover { background: #0369a1; }
+.pills { display: flex; flex-wrap: wrap; gap: 4px; }
+.pill {
+  padding: 3px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+  background: var(--panel2); color: var(--muted); border: 1px solid var(--border);
+}
+.pill:hover { color: var(--text); border-color: #3f5d8a; }
+.pill.active { background: var(--accent); color: #050a14; border-color: var(--accent); }
+.pill.amber.active { background: var(--accent2); color: #080c13; border-color: var(--accent2); }
+.pill.green.active { background: var(--good); color: #050f0c; border-color: var(--good); }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 5px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.tabs button { flex: 1; padding: 5px; }
+.tabs button.active { background: var(--accent); color: #050a14; border-color: var(--accent); }
+textarea.code {
+  width: 100%; height: calc(100vh - 200px); resize: none;
+  background: #070a12; color: #c7d6ed; border: 1px solid var(--border);
+  border-radius: 5px; padding: 8px; font-family: ui-monospace, Consolas, monospace;
+  font-size: 10.5px; line-height: 1.45; white-space: pre; tab-size: 2;
+}
+.error-box {
+  margin-top: 6px; padding: 6px 8px; border-radius: 4px; font-size: 11px;
+  font-family: ui-monospace, monospace; background: rgba(248, 113, 113, 0.12);
+  color: var(--bad); border: 1px solid var(--bad); white-space: pre-wrap; display: none;
+}
+.ok-box {
+  margin-top: 6px; padding: 5px 8px; border-radius: 4px; font-size: 11px;
+  background: rgba(52, 211, 153, 0.12); color: var(--good); border: 1px solid var(--good);
+}
+.tech-card {
+  background: #0d1320; border: 1px solid var(--border); border-radius: 5px;
+  padding: 7px 8px; margin-bottom: 6px;
+}
+.tech-card .top { display: flex; justify-content: space-between; font-weight: 600; font-size: 11.5px; }
+.tech-card .meta { color: var(--accent2); font-size: 10px; margin: 2px 0 4px; }
+.tech-card p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.35; }
+.math-note {
+  background: #0b101b; border-left: 3px solid var(--accent2);
+  padding: 5px 7px; font-size: 10.5px; color: var(--muted); margin-top: 6px; line-height: 1.35;
+  white-space: pre-wrap;
+}
+.mono { font-family: ui-monospace, Consolas, monospace; font-size: 10px; }
+.hint { font-size: 10px; color: var(--muted); margin-top: 4px; line-height: 1.35; }
+
+</style>
+</head>
+<body>
+  <div class="layout" id="layout">
+    <header>
+      <div class="left-h">
+        <h1>EARTH SKY Studio v0.05</h1>
+        <span class="badge">Living Weather · 24h Sky · Fly-Through Clouds</span>
+      </div>
+      <div class="right-h">
+        <span class="gpu-tag" id="gpuBadge">GPU: probing…</span>
+        <button id="btnScreenshot">PNG</button>
+        <button id="btnBenchmark" class="primary">Run Matrix</button>
+        <button id="btnToggleEditor">Editor [G]</button>
+      </div>
+    </header>
+
+    <aside class="panel">
+      <div class="group">
+        <h2>Weather Presets (1-Click)</h2>
+        <div class="pills" id="presetPills"></div>
+      </div>
+
+      <div class="group">
+        <h2>3D Flight Altitude (WASD + Q/E)</h2>
+        <div class="pills" id="camPills"></div>
+        <div class="hint">Drag to look · <b>WASD</b> fly · <b>Q/E</b> down/up · <b>Shift</b> fast · <b>[R]</b> reset</div>
+      </div>
+
+      <div class="group">
+        <h2>Cloud Layers & Living Weather</h2>
+        <div class="pills">
+          <button id="btnCumulus" class="pill green active">Cumulus 3D</button>
+          <button id="btnAlto" class="pill green active">Altocumulus</button>
+          <button id="btnCirrus" class="pill green active">Ice Cirrus</button>
+          <button id="btnGodRays" class="pill amber active">God Rays</button>
+          <button id="btnRain" class="pill amber">Rain Shafts</button>
+          <button id="btnLightning" class="pill amber">Lightning</button>
+          <button id="btnGround" class="pill green active">Ground+Shd</button>
+          <button id="btnPhysSky" class="pill green active">24h Sky</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <h2>24-Hour Day / Night & Weather</h2>
+        <div class="pills" style="margin-bottom:4px;">
+          <button id="btnTimelapse" class="pill amber">Timelapse [T]</button>
+          <button id="btnPause" class="pill">Pause [Space]</button>
+        </div>
+        <label>Sun Elevation (-25° Night .. +80°) <span class="val" id="valElev">26°</span></label>
+        <input id="rngElev" type="range" min="-25" max="80" step="0.5" value="26" />
+        <label>Sun Azimuth <span class="val" id="valAzim">24°</span></label>
+        <input id="rngAzim" type="range" min="-180" max="180" step="1" value="24" />
+        <label>Cloud Coverage <span class="val" id="valCov">0.44</span></label>
+        <input id="rngCov" type="range" min="0.10" max="0.90" step="0.02" value="0.44" />
+        <label>Anvil Overhang <span class="val" id="valAnv">0.00</span></label>
+        <input id="rngAnv" type="range" min="0.00" max="1.00" step="0.02" value="0.00" />
+        <label>God Rays Intensity <span class="val" id="valRays">0.75</span></label>
+        <input id="rngRays" type="range" min="0.00" max="2.00" step="0.05" value="0.75" />
+        <div class="row">
+          <input id="inpSeed" type="number" value="42" step="1" title="Weather seed" />
+          <button id="btnRebuild">Rebuild Seed</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <h2>Look, Curl & Contrast</h2>
+        <label>Exposure <span class="val" id="valExp">1.00</span></label>
+        <input id="rngExp" type="range" min="0.4" max="2.0" step="0.02" value="1.00" />
+        <label>Contrast <span class="val" id="valCon">1.12</span></label>
+        <input id="rngCon" type="range" min="0.7" max="1.8" step="0.02" value="1.12" />
+        <label>Cloud Density <span class="val" id="valDen">1.85</span></label>
+        <input id="rngDen" type="range" min="0.5" max="3.5" step="0.05" value="1.85" />
+        <label>Shadow Depth <span class="val" id="valShd">1.45</span></label>
+        <input id="rngShd" type="range" min="0.3" max="2.8" step="0.05" value="1.45" />
+        <label>Silver Lining <span class="val" id="valSil">0.55</span></label>
+        <input id="rngSil" type="range" min="0.0" max="2.0" step="0.05" value="0.55" />
+        <label>Detail Erosion <span class="val" id="valEro">0.28</span></label>
+        <input id="rngEro" type="range" min="0.05" max="0.45" step="0.01" value="0.28" />
+        <label>Curl Turbulence <span class="val" id="valCurl">0.22</span></label>
+        <input id="rngCurl" type="range" min="0.00" max="0.55" step="0.01" value="0.22" />
+        <label>Horizon Fade <span class="val" id="valHaz">0.14</span></label>
+        <input id="rngHaz" type="range" min="0.02" max="0.40" step="0.01" value="0.14" />
+      </div>
+
+      <div class="group">
+        <h2>Experiment & Split A/B</h2>
+        <div class="pills" id="expPills"></div>
+        <div class="pills" id="subPills" style="margin-top:5px;"></div>
+        <div id="mathNote" class="math-note"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
+          <span style="font-size:10.5px;color:var(--muted);">Split Divider</span>
+          <button id="btnSplit" class="pill amber" style="padding:2px 8px;">Off [B]</button>
+        </div>
+        <div id="splitControls" style="display:none;margin-top:5px;">
+          <div style="font-size:10px;color:var(--muted);margin-bottom:2px;">Left</div>
+          <div class="pills" id="leftPills"></div>
+          <div style="font-size:10px;color:var(--muted);margin:4px 0 2px;">Right</div>
+          <div class="pills" id="rightPills"></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h2>Atlas, Scale & FPS Cap</h2>
+        <div class="pills" id="srcPills">
+          <button class="pill active" data-src="1">3D Atlas</button>
+          <button class="pill" data-src="0">fbm4</button>
+          <button class="pill active" data-sz="64">64³</button>
+          <button class="pill" data-sz="32">32³</button>
+        </div>
+        <label>Resolution Scale <span class="val" id="valScale">1.00×</span></label>
+        <input id="rngScale" type="range" min="0.25" max="1.0" step="0.05" value="1.0" />
+        <label style="margin-top:5px;">FPS Limiter</label>
+        <div class="pills" id="fpsPills"></div>
+        <label>Reproj Blend (EXP-07) <span class="val" id="valTemp">0.14</span></label>
+        <input id="rngTemp" type="range" min="0.05" max="1.0" step="0.01" value="0.14" />
+        <div id="atlasStats" class="math-note mono" style="border-left-color:var(--accent);">Building 3D atlas…</div>
+      </div>
+
+      <div class="group" style="border-bottom:none;">
+        <h2>RM Step Score & Export</h2>
+        <div class="row" style="margin-top:0;">
+          <button id="btnScore" class="primary">Score Steps</button>
+          <button id="btnError">Error vs Ref</button>
+        </div>
+        <button id="btnExportJson" style="width:100%;margin-top:5px;">Download JSON Report</button>
+        <div id="metricsBox" class="math-note mono">Auto-scoring RM steps every ~1.2s…</div>
+      </div>
+    </aside>
+
+    <main class="viewport">
+      <canvas id="glCanvas"></canvas>
+      <div class="hud" id="hud">Initializing WebGL2…</div>
+      <div class="bottom-bar">
+        <span class="lbl">Steps</span>
+        <div class="pills" id="stepsPills"></div>
+        <span class="sep"></span>
+        <span class="lbl">View</span>
+        <div class="pills" id="diagPills"></div>
+      </div>
+    </main>
+
+    <aside class="panel right" id="rightPanel">
+      <div class="tabs">
+        <button id="tabShader" class="active">Shader Editor</button>
+        <button id="tabTech">26 Techniques</button>
+      </div>
+      <div id="paneShader">
+        <div style="display:flex;gap:6px;margin-bottom:6px;">
+          <button id="btnCompile" class="primary" style="flex:1;">Recompile GLSL</button>
+          <button id="btnResetShader">Reset</button>
+        </div>
+        <textarea id="txtShader" class="code" spellcheck="false"></textarea>
+        <div id="shaderStatus" class="ok-box">Compiled cleanly.</div>
+        <div id="shaderError" class="error-box"></div>
+      </div>
+      <div id="paneTech" style="display:none;overflow-y:auto;">
+        <input id="inpTechSearch" type="text" placeholder="Search ES-ID, name, wave, status…" style="margin-bottom:8px;" />
+        <div id="techList"></div>
+      </div>
+    </aside>
+  </div>
+  <script type="module">
+// EARTH SKY Studio v0.05 — Searchable Catalog of 26 Research Techniques (ES-001 .. ES-026)
+const TECHNIQUES = [
+  { id: "ES-001", name: "Adaptive Ray Marching", category: "Ray Marching", status: "Established", wave: "Wave 1 (v0.01)", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-01", summary: "Distance- and transmittance-driven step size; coarse in empty sky, fine at cloud boundaries, early exit when T < eps." },
+  { id: "ES-002", name: "Conservative Empty-Space Skipping (SDF)", category: "Empty-Space Skipping", status: "Published", wave: "Wave 2–5", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-02", summary: "Sphere tracing through a conservative distance field (Nubis^3, SIGGRAPH 2023) to leap over clear sky without skipping cloud matter." },
+  { id: "ES-003", name: "Hierarchical Max-Density Mip / Brick Skipping", category: "Empty-Space Skipping", status: "Established", wave: "Wave 2–5", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-02", summary: "Zero-density parent mip cell guarantees empty children; ideal for fully dynamic weather without SDF rebuilds." },
+  { id: "ES-004", name: "Hierarchical Noise Evaluation (LOD)", category: "Noise & Bounds", status: "Established", wave: "Wave 2–5", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-03", summary: "Evaluate cheap base shape first; skip high-frequency detail octaves when outside erosion margin or beyond Nyquist limit." },
+  { id: "ES-005", name: "Dual-Bound Density Rejection", category: "Noise & Bounds", status: "Hypothesis", wave: "Wave 2–5", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-03", summary: "Original EARTH SKY bound: skip detail noise both outside clouds (base + d_max <= 0) and inside opaque cores (base + d_min >= 1)." },
+  { id: "ES-006", name: "Analytical / Polynomial Segment Integration", category: "Integration", status: "Established", wave: "Wave 1 (v0.01)", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-04", summary: "Exact Beer-Lambert segment integral S*(1 - exp(-sigma*dt))/sigma for piecewise-constant media; eliminates banding." },
+  { id: "ES-007", name: "Pre-Integrated Volume Rendering (2D LUT)", category: "Integration", status: "Established", wave: "Wave 2+", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-04", summary: "2D lookup table of exact line integrals between front/back scalar values (Engel et al., 2001)." },
+  { id: "ES-008", name: "Analytical Cloud Primitives", category: "Primitives", status: "Established", wave: "Wave 4", compat: "WebGL2 / WebGPU / Mobile+", exp: "EXP-05", summary: "Ellipsoid/capsule/lobe primitives with closed-form chord transmittance; zero empty-space marching." },
+  { id: "ES-009", name: "Volumetric Ray-Traced Gaussian Primitives", category: "Gaussians", status: "Published", wave: "Wave 4", compat: "WebGPU (Partial WebGL2)", exp: "EXP-06", summary: "Don't Splat your Gaussians (SIGGRAPH 2025): anisotropic Gaussian participating media with exact erf transmittance." },
+  { id: "ES-010", name: "Hybrid Physics-Optical Gaussian Clouds", category: "Gaussians", status: "Published", wave: "Wave 4", compat: "WebGPU (Partial WebGL2)", exp: "EXP-06", summary: "GauSmoke (SIGGRAPH 2026): couples divergence-free advection directly to Gaussian primitive distributions." },
+  { id: "ES-011", name: "Temporal Reprojection & Checkerboard", category: "Reuse & Temporal", status: "Established", wave: "Wave 3–5 (v0.05)", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-07", summary: "Camera-rotation motion reprojection + 3x3 neighborhood clamping so 16 steps stay smooth even while flying." },
+  { id: "ES-012", name: "Spatiotemporal Blue Noise & R2 Jittering", category: "Sampling", status: "Established", wave: "Wave 2–5", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-08", summary: "Pushes sampling error into high spatial/temporal frequencies (R2 plastic-constant, IGN, Bayer) to replace banding with subtle grain." },
+  { id: "ES-013", name: "Filter-Adapted Sampling", category: "Sampling", status: "Hypothesis", wave: "Wave 3–5", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-08", summary: "Original EARTH SKY direction: match jitter kernel and clamping tightness directly to local history variance." },
+  { id: "ES-014", name: "Cached Illumination / Voxel Light Grid", category: "Lighting", status: "Published", wave: "Wave 4/5 (v0.05)", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-09", summary: "GPU pre-pass sun/moon transmittance cache replacing the 5-step inner shadow march with 1 texture fetch." },
+  { id: "ES-015", name: "Multi-Scattering Octaves", category: "Lighting", status: "Established", wave: "Wave 1–5", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-10", summary: "Wrenninge (2013) / Frostbite octaves summing attenuated extinction, contribution, and softened phase eccentricity." },
+  { id: "ES-016", name: "Dual-Lobe Henyey-Greenstein + Beer-Powder", category: "Lighting", status: "Established", wave: "Wave 1–5", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-10", summary: "Forward silver-lining lobe + backward glow lobe combined with Beer-Powder rim boost (1 - exp(-2*tau))." },
+  { id: "ES-017", name: "Hillaire Dynamic Sky Atmosphere LUTs", category: "Atmosphere", status: "Established", wave: "Wave 3–5 (v0.05)", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-11", summary: "24h Rayleigh + Mie + Ozone twilight, stars, moon, and sky-coupled cloud ambient from ground to stratosphere." },
+  { id: "ES-018", name: "Fast Chapman Optical-Depth Approximation", category: "Atmosphere", status: "Established", wave: "Wave 3–5 (v0.05)", compat: "WebGL2 / WebGPU / Mobile+", exp: "EXP-11", summary: "Analytical planetary slanted-ray optical depth without ray marching or LUT memory." },
+  { id: "ES-019", name: "Persistent 2D Cloud-Shadow Map", category: "World Coupling", status: "Established", wave: "Wave 3–5 (v0.05)", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-12", summary: "Curved Earth ground receiving live projected cloud shadows, rain shafts, and god rays." },
+  { id: "ES-020", name: "Persistent Weather Fields", category: "World Coupling", status: "Established", wave: "Wave 2–5 (v0.05)", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-12", summary: "Deterministic RGBA cellular field encoding discrete cumulus islands, anvil towers, altocumulus, and cirrus." },
+  { id: "ES-021", name: "Hybrid Volumetric + Rasterised Layers", category: "Architecture", status: "Established", wave: "Wave 4/5 (v0.05)", compat: "WebGL2 / WebGPU / Mobile+", exp: "EXP-13", summary: "Full 3D fly-through cumulus shell (1.8-5.4 km) + mid altocumulus (6.4 km) + high ice cirrus (9.5 km)." },
+  { id: "ES-022", name: "Shader Arithmetic & Register Optimization", category: "GPU Optimization", status: "Established", wave: "Wave 4", compat: "WebGL2 / WebGPU / Mobile+", exp: "EXP-14", summary: "FP16 for color/transmittance, FP32 for planetary positions, fast exp2, channel packing." },
+  { id: "ES-023", name: "Half/Quarter-Res Bilateral Upsample", category: "Reuse & Temporal", status: "Established", wave: "Wave 3–5", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-07", summary: "Compute low-frequency cloud radiance at scaled resolution with temporal reprojection." },
+  { id: "ES-024", name: "Epipolar / Radial Sky-Ray Reuse (God Rays)", category: "Reuse & Temporal", status: "Established", wave: "Wave 5 (v0.05)", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-15", summary: "Volumetric crepuscular light shafts reusing the 2D weather shadow field through cloud gaps." },
+  { id: "ES-025", name: "Precomputed Curl-Warped Noise Atlas", category: "Noise & Bounds", status: "Established", wave: "Wave 4/5 (v0.05)", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-01/02/03", summary: "Channel-packed seamless 3D Perlin-Worley + 3 Worley octaves paired with curl turbulence." },
+  { id: "ES-026", name: "Non-Exponential Clustered Attenuation", category: "Lighting", status: "Hypothesis", wave: "Wave 1 (v0.01)", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-10", summary: "Bitterli et al. (2018) inspired 2-term sum-of-exponentials transmittance for correlated cloud droplets." }
+];
+
+
+// EARTH SKY Studio v0.05 — Deterministic 3D Noise Atlas (ES-025),
+// Multi-Layer Cellular Weather Field (ES-020), Max-Density Mip (ES-003), Conservative Periodic 2D SDF (ES-002).
+
+const WEATHER_WORLD_SIZE = 38.0; // km periodic domain
+const SDF_MAX_WORLD = 14.0;      // km max conservative SDF leap
+
+function mulberry32(seed) {
+  let a = (seed | 0) >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hashInt3(ix, iy, iz, seed) {
+  let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(iz, 2147483647) + Math.imul(seed | 0, 1274126177);
+  h = (h ^ (h >>> 13)) >>> 0;
+  h = Math.imul(h, 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function hashInt2(ix, iy, seed) {
+  let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed | 0, 1442695041);
+  h = (h ^ (h >>> 13)) >>> 0;
+  h = Math.imul(h, 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+function fade(t) { return t * t * (3 - 2 * t); }
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
+function mod(a, m) { const r = a % m; return r < 0 ? r + m : r; }
+
+function periodicValueNoise3D(x, y, z, period, seed) {
+  const px = x * period, py = y * period, pz = z * period;
+  const x0 = Math.floor(px), y0 = Math.floor(py), z0 = Math.floor(pz);
+  const fx = fade(px - x0), fy = fade(py - y0), fz = fade(pz - z0);
+  const ix0 = mod(x0, period), ix1 = mod(x0 + 1, period);
+  const iy0 = mod(y0, period), iy1 = mod(y0 + 1, period);
+  const iz0 = mod(z0, period), iz1 = mod(z0 + 1, period);
+
+  const c000 = hashInt3(ix0, iy0, iz0, seed), c100 = hashInt3(ix1, iy0, iz0, seed);
+  const c010 = hashInt3(ix0, iy1, iz0, seed), c110 = hashInt3(ix1, iy1, iz0, seed);
+  const c001 = hashInt3(ix0, iy0, iz1, seed), c101 = hashInt3(ix1, iy0, iz1, seed);
+  const c011 = hashInt3(ix0, iy1, iz1, seed), c111 = hashInt3(ix1, iy1, iz1, seed);
+
+  return lerp(
+    lerp(lerp(c000, c100, fx), lerp(c010, c110, fx), fy),
+    lerp(lerp(c001, c101, fx), lerp(c011, c111, fx), fy),
+    fz
+  );
+}
+
+function periodicValueNoise2D(x, y, period, seed) {
+  const px = x * period, py = y * period;
+  const x0 = Math.floor(px), y0 = Math.floor(py);
+  const fx = fade(px - x0), fy = fade(py - y0);
+  const ix0 = mod(x0, period), ix1 = mod(x0 + 1, period);
+  const iy0 = mod(y0, period), iy1 = mod(y0 + 1, period);
+  return lerp(
+    lerp(hashInt2(ix0, iy0, seed), hashInt2(ix1, iy0, seed), fx),
+    lerp(hashInt2(ix0, iy1, seed), hashInt2(ix1, iy1, seed), fx),
+    fy
+  );
+}
+
+function makeWorleyGrid3D(cells, seed) {
+  const rng = mulberry32(seed);
+  const total = cells * cells * cells;
+  const pts = new Float32Array(total * 3);
+  for (let i = 0; i < total; i++) {
+    pts[i * 3 + 0] = rng(); pts[i * 3 + 1] = rng(); pts[i * 3 + 2] = rng();
+  }
+  return pts;
+}
+
+function makeWorleyGrid2D(cells, seed) {
+  const rng = mulberry32(seed);
+  const total = cells * cells;
+  const pts = new Float32Array(total * 3);
+  for (let i = 0; i < total; i++) {
+    pts[i * 3 + 0] = 0.15 + 0.70 * rng();
+    pts[i * 3 + 1] = 0.15 + 0.70 * rng();
+    pts[i * 3 + 2] = rng();
+  }
+  return pts;
+}
+
+function worleyInv2D(x, y, cells, pts) {
+  const px = x * cells, py = y * cells;
+  const ix = Math.floor(px), iy = Math.floor(py);
+  const fx = px - ix, fy = py - iy;
+  let minD2 = 1e9, bestW = 0.5;
+  for (let dy = -1; dy <= 1; dy++) {
+    const ny = mod(iy + dy, cells);
+    for (let dx = -1; dx <= 1; dx++) {
+      const nx = mod(ix + dx, cells);
+      const idx = (ny * cells + nx) * 3;
+      const rx = dx + pts[idx + 0] - fx;
+      const ry = dy + pts[idx + 1] - fy;
+      const d2 = rx * rx + ry * ry;
+      if (d2 < minD2) { minD2 = d2; bestW = pts[idx + 2]; }
+    }
+  }
+  return { val: clamp01(1.0 - Math.sqrt(minD2) * 1.15), weight: bestW };
+}
+
+function worleyInv3D(x, y, z, cells, pts) {
+  const px = x * cells, py = y * cells, pz = z * cells;
+  const ix = Math.floor(px), iy = Math.floor(py), iz = Math.floor(pz);
+  const fx = px - ix, fy = py - iy, fz = pz - iz;
+  let minD2 = 1e9;
+  for (let dz = -1; dz <= 1; dz++) {
+    const nz = mod(iz + dz, cells);
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = mod(iy + dy, cells);
+      const baseYZ = (nz * cells + ny) * cells;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = mod(ix + dx, cells);
+        const idx = (baseYZ + nx) * 3;
+        const rx = dx + pts[idx + 0] - fx;
+        const ry = dy + pts[idx + 1] - fy;
+        const rz = dz + pts[idx + 2] - fz;
+        const d2 = rx * rx + ry * ry + rz * rz;
+        if (d2 < minD2) minD2 = d2;
+      }
+    }
+  }
+  return clamp01(1.0 - Math.sqrt(minD2));
+}
+
+function remap(v, lo, hi, nLo, nHi) {
+  return clamp01(nLo + ((v - lo) / Math.max(hi - lo, 1e-6)) * (nHi - nLo));
+}
+
+function buildNoiseAtlas3D(size = 64, seed = 42) {
+  const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const data = new Uint8Array(size * size * size * 4);
+  const g4 = makeWorleyGrid3D(4, seed + 101);
+  const g8 = makeWorleyGrid3D(8, seed + 202);
+  const g12 = makeWorleyGrid3D(12, seed + 303);
+  const invS = 1 / size;
+  let ptr = 0;
+  for (let z = 0; z < size; z++) {
+    const fz = (z + 0.5) * invS;
+    for (let y = 0; y < size; y++) {
+      const fy = (y + 0.5) * invS;
+      for (let x = 0; x < size; x++) {
+        const fx = (x + 0.5) * invS;
+        const pFbm =
+          0.56 * periodicValueNoise3D(fx, fy, fz, 4, seed + 11) +
+          0.28 * periodicValueNoise3D(fx, fy, fz, 8, seed + 23) +
+          0.16 * periodicValueNoise3D(fx, fy, fz, 16, seed + 37);
+        const w0 = worleyInv3D(fx, fy, fz, 4, g4);
+        const w1 = worleyInv3D(fx, fy, fz, 8, g8);
+        const w2 = worleyInv3D(fx, fy, fz, 12, g12);
+        const wFbm = 0.625 * w0 + 0.25 * w1 + 0.125 * w2;
+        const pw = remap(pFbm, -(1.0 - wFbm) * 0.72, 1.0, 0.0, 1.0);
+        data[ptr++] = Math.round(pw * 255);
+        data[ptr++] = Math.round(w0 * 255);
+        data[ptr++] = Math.round(w1 * 255);
+        data[ptr++] = Math.round(w2 * 255);
+      }
+    }
+  }
+  const t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  return { size, seed, bytes: data.byteLength, buildMs: +(t1 - t0).toFixed(1), data };
+}
+
+function buildWeatherField2D(size = 128, seed = 42) {
+  const data = new Uint8Array(size * size * 4);
+  const cellsBig = makeWorleyGrid2D(5, seed + 811);
+  const cellsMed = makeWorleyGrid2D(9, seed + 823);
+  const cellsAlto = makeWorleyGrid2D(13, seed + 839);
+  const invS = 1 / size;
+  let ptr = 0;
+
+  for (let y = 0; y < size; y++) {
+    const fy = (y + 0.5) * invS;
+    for (let x = 0; x < size; x++) {
+      const fx = (x + 0.5) * invS;
+      const wx = (periodicValueNoise2D(fx, fy, 4, seed + 401) - 0.5) * 0.10;
+      const wy = (periodicValueNoise2D(fx, fy, 4, seed + 409) - 0.5) * 0.10;
+      const u = fx + wx, v = fy + wy;
+
+      const big = worleyInv2D(u, v, 5, cellsBig);
+      const med = worleyInv2D(u + 0.17, v - 0.13, 9, cellsMed);
+      const front = periodicValueNoise2D(fx, fy, 2, seed + 501) * 0.6 +
+                    periodicValueNoise2D(fx, fy, 4, seed + 509) * 0.4;
+
+      const bigDome = big.val * (0.45 + 0.70 * big.weight);
+      const medDome = med.val * (0.35 + 0.65 * med.weight);
+      let cov = Math.max(bigDome, medDome * 0.88) * (0.55 + 0.65 * front);
+      cov = clamp01((cov - 0.14) / 0.72);
+
+      const type = clamp01(0.25 + 0.75 * Math.max(big.weight * big.val, med.weight * 0.6));
+      const altoCell = worleyInv2D(fx + wy * 0.7, fy - wx * 0.7, 13, cellsAlto);
+      const altoMask = periodicValueNoise2D(fx + 0.3, fy + 0.2, 3, seed + 613);
+      const alto = clamp01((altoCell.val * altoMask - 0.18) / 0.52);
+
+      const cWarp = periodicValueNoise2D(fx, fy, 3, seed + 701) * 0.25;
+      const cirrus = clamp01(
+        periodicValueNoise2D(fx + cWarp, fy * 2.0 - cWarp, 4, seed + 719) * 0.65 +
+        periodicValueNoise2D(fx * 2.0 - cWarp, fy * 4.0, 6, seed + 733) * 0.35
+      );
+
+      data[ptr++] = Math.round(cov * 255);
+      data[ptr++] = Math.round(type * 255);
+      data[ptr++] = Math.round(alto * 255);
+      data[ptr++] = Math.round(cirrus * 255);
+    }
+  }
+  return { size, seed, bytes: data.byteLength, data };
+}
+
+function buildAccelerationFields(weather, coverage, worldSize = WEATHER_WORLD_SIZE, maxSdfWorld = SDF_MAX_WORLD) {
+  const N = weather.size;
+  const activeThreshold = Math.max(0.0, lerp(0.72, 0.12, coverage) - 0.06);
+  const threshByte = Math.floor(activeThreshold * 255);
+
+  const mipLevels = [];
+  const level0 = new Uint8Array(N * N);
+  let activeCells = 0;
+  for (let i = 0; i < N * N; i++) {
+    const r = weather.data[i * 4];
+    const occ = r > threshByte ? r : 0;
+    level0[i] = occ;
+    if (occ > 0) activeCells++;
+  }
+  mipLevels.push({ size: N, data: level0 });
+
+  let curSize = N, cur = level0;
+  while (curSize > 1) {
+    const nextSize = curSize >> 1;
+    const next = new Uint8Array(nextSize * nextSize);
+    for (let y = 0; y < nextSize; y++) {
+      for (let x = 0; x < nextSize; x++) {
+        next[y * nextSize + x] = Math.max(
+          cur[(y * 2) * curSize + (x * 2)],
+          cur[(y * 2) * curSize + (x * 2 + 1)],
+          cur[(y * 2 + 1) * curSize + (x * 2)],
+          cur[(y * 2 + 1) * curSize + (x * 2 + 1)]
+        );
+      }
+    }
+    mipLevels.push({ size: nextSize, data: next });
+    cur = next; curSize = nextSize;
+  }
+
+  const INF = 1e20;
+  const f2 = new Float64Array(N * 2);
+  const o2 = new Float64Array(N * 2);
+  const v2 = new Int32Array(N * 2);
+  const z2 = new Float64Array(N * 2 + 1);
+  function edt1DPeriodic(row, out) {
+    for (let i = 0; i < N; i++) { f2[i] = row[i]; f2[i + N] = row[i]; }
+    let k = 0;
+    v2[0] = 0; z2[0] = -INF; z2[1] = INF;
+    const len = N * 2;
+    for (let q = 1; q < len; q++) {
+      let s = ((f2[q] + q * q) - (f2[v2[k]] + v2[k] * v2[k])) / (2 * q - 2 * v2[k]);
+      while (s <= z2[k]) {
+        k--;
+        s = ((f2[q] + q * q) - (f2[v2[k]] + v2[k] * v2[k])) / (2 * q - 2 * v2[k]);
+      }
+      k++; v2[k] = q; z2[k] = s; z2[k + 1] = INF;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++) {
+      while (z2[k + 1] < q) k++;
+      const dq = q - v2[k];
+      o2[q] = dq * dq + f2[v2[k]];
+    }
+    for (let i = 0; i < N; i++) out[i] = Math.min(o2[i], o2[i + N]);
+  }
+
+  const dTmp = new Float32Array(N * N);
+  const distSq = new Float32Array(N * N);
+  const rowBuf = new Float64Array(N);
+  const outBuf = new Float64Array(N);
+  for (let x = 0; x < N; x++) {
+    for (let y = 0; y < N; y++) rowBuf[y] = level0[y * N + x] > 0 ? 0 : INF;
+    edt1DPeriodic(rowBuf, outBuf);
+    for (let y = 0; y < N; y++) dTmp[y * N + x] = outBuf[y];
+  }
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) rowBuf[x] = dTmp[y * N + x];
+    edt1DPeriodic(rowBuf, outBuf);
+    for (let x = 0; x < N; x++) distSq[y * N + x] = outBuf[x];
+  }
+
+  const cellWorld = worldSize / N;
+  const safetyBias = cellWorld * 1.42;
+  const sdfData = new Uint8Array(N * N);
+  for (let i = 0; i < N * N; i++) {
+    const dRaw = activeCells === 0 ? maxSdfWorld : Math.sqrt(distSq[i]) * cellWorld;
+    const dSafe = Math.max(0, Math.min(maxSdfWorld, dRaw - safetyBias));
+    sdfData[i] = Math.floor((dSafe / maxSdfWorld) * 255);
+  }
+
+  return {
+    size: N, worldSize, maxSdfWorld, cellWorld, safetyBias, activeThreshold,
+    activeFraction: +(activeCells / (N * N)).toFixed(4),
+    mipLevels,
+    mipTotalBytes: mipLevels.reduce((s, m) => s + m.data.byteLength, 0),
+    sdfData, sdfBytes: sdfData.byteLength
+  };
+}
+
+function expandToRGBA(singleChannel) {
+  const out = new Uint8Array(singleChannel.length * 4);
+  for (let i = 0; i < singleChannel.length; i++) {
+    const v = singleChannel[i];
+    out[i * 4 + 0] = v; out[i * 4 + 1] = v; out[i * 4 + 2] = v; out[i * 4 + 3] = 255;
+  }
+  return out;
+}
+
+
+// EARTH SKY Studio v0.05 — Living Weather & 3D Fly-Through Volumetric Sky Engine
+// New in v0.05 (on top of v0.04's spherical 3-layer + motion reproj + sun cache):
+//   1. True 3D Free-Fly Camera (below, INSIDE, and ABOVE the cloud deck up to stratosphere 12 km!)
+//   2. Volumetric Crepuscular Sunbeams / God Rays (ES-024) reusing the 2D weather shadow field
+//   3. Full 24-Hour Day-to-Night Cycle (-25° to +80°): twilight ozone, starfield occluded by clouds, Moon disc & moonlit clouds
+//   4. Cumulonimbus Anvil Tops (tropopause shear) + Localized Rain Shafts / Virga + Internal Sheet Lightning
+
+const VERTEX_SHADER = `#version 300 es
+precision highp float;
+out vec2 vUv;
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  vUv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const LIGHT_CACHE_FRAG = `#version 300 es
+precision highp float;
+precision highp sampler3D;
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform float uTime;
+uniform float uCoverage;
+uniform vec3 uLightDir;
+uniform float uWeatherWorldSize;
+uniform float uWeatherActiveThresh;
+uniform sampler2D uWeather;
+uniform sampler3D uNoiseAtlas;
+
+void main() {
+  vec3 lDir = normalize(vec3(uLightDir.x, max(uLightDir.y, 0.14), uLightDir.z));
+  vec2 baseXZ = (vUv - 0.5) * uWeatherWorldSize;
+  vec2 wind = vec2(uTime * 0.28, uTime * 0.09);
+
+  float hLevels[3] = float[3](2.3, 3.4, 4.5);
+  float taus[3] = float[3](0.0, 0.0, 0.0);
+
+  for (int l = 0; l < 3; l++) {
+    vec3 p = vec3(baseXZ.x, hLevels[l], baseXZ.y);
+    float stepLen = 0.45;
+    float acc = 0.0;
+    for (int i = 0; i < 6; i++) {
+      p += lDir * stepLen;
+      float h = (p.y - 1.8) / 3.6;
+      if (h >= 1.0) break;
+      vec2 wuv = fract((p.xz + wind) / uWeatherWorldSize + 0.5);
+      vec4 w = texture(uWeather, wuv);
+      if (w.r > uWeatherActiveThresh) {
+        float rem = clamp((w.r - uWeatherActiveThresh) / max(1.0 - uWeatherActiveThresh, 0.05), 0.0, 1.0);
+        float topH = mix(0.45, 1.0, w.g);
+        float hg = smoothstep(0.0, 0.14, h) * (1.0 - smoothstep(topH * 0.62, topH, h));
+        vec3 sp = (p + vec3(wind.x, 0.0, wind.y)) * 0.165;
+        float b = texture(uNoiseAtlas, sp).r;
+        float d = clamp((b * hg * (0.50 + 0.92 * rem) - mix(0.48, 0.16, uCoverage)) * 4.2, 0.0, 1.0);
+        acc += d * stepLen;
+      }
+      stepLen *= 1.35;
+    }
+    taus[l] = acc;
+  }
+  fragColor = vec4(clamp(taus[0] / 6.0, 0.0, 1.0), clamp(taus[1] / 6.0, 0.0, 1.0), clamp(taus[2] / 6.0, 0.0, 1.0), 1.0);
+}`;
+
+const COMMON_GLSL = `precision highp float;
+precision highp sampler3D;
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform vec2 uResolution;
+uniform float uTime;
+uniform float uSeed;
+uniform vec3 uCameraPos;
+uniform float uYaw;
+uniform float uPitch;
+uniform float uSunElev;
+uniform float uSunAzim;
+uniform float uCoverage;
+uniform int uSteps;
+uniform int uMode;          // 0=EXP-02 Skip, 1=EXP-03 Bounds, 2=EXP-08 Jitter, 3=EXP-07 Reproj, 4=EXP-09 SunCache, 5=EXP-11 Sky
+uniform int uSubMode;
+uniform int uUseAtlas;
+uniform int uDiagnostic;    // 0=beauty, 1=steps, 2=skips, 3=detail, 4=T, 5=weather+SDF, 6=jitter, 7=telemetry
+uniform float uSplit;
+uniform int uSplitEnable;
+uniform int uLeftSubMode;
+uniform int uRightSubMode;
+uniform int uFrameIndex;
+
+// Multi-layer & living weather toggles
+uniform int uLayerCumulus;
+uniform int uLayerAlto;
+uniform int uLayerCirrus;
+uniform int uGroundEnable;
+uniform int uPhysicalSky;
+uniform int uGodRaysEnable;
+uniform int uRainEnable;
+uniform int uLightningEnable;
+
+// Look & weather sliders
+uniform float uExposure;
+uniform float uContrast;
+uniform float uDensity;
+uniform float uShadowDepth;
+uniform float uSilver;
+uniform float uErosion;
+uniform float uCurl;
+uniform float uAnvil;
+uniform float uGodRaysAmt;
+uniform float uHorizonFade;
+
+uniform float uWeatherWorldSize;
+uniform float uSdfMaxWorld;
+uniform float uWeatherActiveThresh;
+uniform float uCellWorld;
+
+uniform sampler3D uNoiseAtlas;
+uniform sampler2D uWeather;
+uniform sampler2D uWeatherMaxMip;
+uniform sampler2D uWeatherSDF;
+uniform sampler2D uSunCache;
+
+const float PI = 3.14159265359;
+const float R_EARTH    = 320.0; // km visual curvature scale
+const float CLOUD_BASE = 1.8;   // km
+const float CLOUD_TOP  = 5.4;   // km
+const float ALTO_ALT   = 6.6;   // km
+const float CIRRUS_ALT = 9.6;   // km
+const float MAX_SPAN   = 28.0;
+
+// Exact cancellation-free 2-root sphere intersection from local (0, h0, 0) along rd
+vec2 sphereHits(float h0, float rdY, float alt) {
+  float b = (R_EARTH + h0) * rdY;
+  float c = (h0 - alt) * (2.0 * R_EARTH + h0 + alt);
+  float disc = b * b - c;
+  if (disc < 0.0) return vec2(-1.0);
+  float s = sqrt(disc);
+  return vec2(-b - s, -b + s);
+}
+
+// General shell interval [tEnter, tExit] supporting camera BELOW, INSIDE, or ABOVE the cloud deck!
+vec2 cloudShellInterval(float h0, float rdY, float altMin, float altMax) {
+  vec2 hIn  = sphereHits(h0, rdY, altMin);
+  vec2 hOut = sphereHits(h0, rdY, altMax);
+  if (hOut.y <= 0.0) return vec2(-1.0);
+
+  if (h0 < altMin) {
+    // Below clouds: enter inner shell at hIn.y, exit outer shell at hOut.y
+    if (hIn.y <= 0.0 || hOut.y <= hIn.y) return vec2(-1.0);
+    return vec2(hIn.y, hOut.y);
+  } else if (h0 <= altMax) {
+    // Inside cloud layer: start immediately at 0, exit at inner bottom (if looking down) or outer top
+    float tExit = (hIn.x > 0.0) ? min(hIn.x, hOut.y) : hOut.y;
+    return vec2(0.0, tExit);
+  } else {
+    // Above clouds (Sea of Clouds!): enter outer top at hOut.x, exit at inner bottom or outer far side
+    if (hOut.x <= 0.0) return vec2(-1.0);
+    float tExit = (hIn.x > 0.0) ? hIn.x : hOut.y;
+    return vec2(hOut.x, tExit);
+  }
+}
+
+// Single-layer altitude shell hit from either below or above
+float hitLayerAlt(float h0, float rdY, float alt) {
+  vec2 h = sphereHits(h0, rdY, alt);
+  if (h0 < alt) return h.y;
+  return h.x;
+}
+
+// Translation-invariant cancellation-free altitude above curved planet
+float planetAltitude(vec3 pWorld) {
+  vec3 pl = vec3(pWorld.x - uCameraPos.x, pWorld.y, pWorld.z - uCameraPos.z);
+  vec3 pc = pl + vec3(0.0, R_EARTH, 0.0);
+  return (dot(pl, pl) + 2.0 * R_EARTH * pl.y) / (length(pc) + R_EARTH);
+}
+
+float hash31(vec3 p) {
+  p = fract(p * 0.1031 + uSeed * 0.0173);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21) + uSeed * 0.031);
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float valueNoise3(vec3 x) {
+  vec3 i = floor(x), f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x),
+        mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+        mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+
+float fbm4(vec3 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * valueNoise3(p);
+    p = p * 2.03 + vec3(1.7, -1.2, 2.3);
+    a *= 0.5;
+  }
+  return v;
+}
+
+float bayer4(ivec2 ip) {
+  int x = ip.x & 3, y = ip.y & 3;
+  const float M[16] = float[16](
+     0.0,  8.0,  2.0, 10.0,
+    12.0,  4.0, 14.0,  6.0,
+     3.0, 11.0,  1.0,  9.0,
+    15.0,  7.0, 13.0,  5.0
+  );
+  return (M[y * 4 + x] + 0.5) / 16.0;
+}
+
+float r2Sequence(vec2 fc) {
+  return fract(0.5 + 0.7548776662466927 * fc.x + 0.5698402909980532 * fc.y);
+}
+
+float ignBlueApprox(vec2 fc) {
+  return fract(52.9829189 * fract(dot(fc, vec2(0.06711056, 0.00583715))));
+}
+
+float sampleJitter(vec2 fc, int jitterMode, int frameIdx) {
+  vec2 offset = (uMode == 3) ? vec2(float(frameIdx & 127) * 1.618034, float(frameIdx & 127) * 2.718282) : vec2(0.0);
+  if (jitterMode == 1) return hash21(fc + offset);
+  if (jitterMode == 2) return bayer4(ivec2(fc + offset));
+  if (jitterMode == 3) return r2Sequence(fc + offset);
+  if (jitterMode == 4) return ignBlueApprox(fc + offset);
+  return 0.5;
+}
+
+vec2 worldToWeatherUV(vec2 xz) {
+  vec2 wind = vec2(uTime * 0.28, uTime * 0.09);
+  return fract((xz + wind) / uWeatherWorldSize + 0.5);
+}
+
+// Cumulus + Cumulonimbus Anvil vertical shaping
+float cumulusHeightProfile(float h, float wType, out float anvilSpread) {
+  float topH = mix(0.42, 1.0, clamp(wType, 0.0, 1.0));
+  anvilSpread = 0.0;
+  if (h >= topH) return 0.0;
+  float nh = h / topH;
+  float dome = smoothstep(0.0, 0.14, nh) * (1.0 - smoothstep(0.55, 1.0, nh));
+  // Tall storm towers spread laterally into flat anvil caps near tropopause!
+  float isTower = smoothstep(0.58, 0.92, wType);
+  float anvilBand = smoothstep(0.68, 0.86, nh) * (1.0 - smoothstep(0.90, 1.0, nh));
+  anvilSpread = isTower * anvilBand * uAnvil;
+  return max(dome, anvilSpread * 0.95);
+}
+
+float sampleCloudDensity(
+  vec3 p, float distCam, int mode, int subMode,
+  inout int baseFetches, inout int detailFetches, inout int detailSkips
+) {
+  float alt = planetAltitude(p);
+  float h = (alt - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE);
+  if (h <= 0.0 || h >= 1.0) return 0.0;
+
+  // Anvil shear shifts top weather lookup slightly downwind for iconic cumulonimbus overhang
+  vec2 anvilShift = vec2(smoothstep(0.65, 1.0, h) * uAnvil * 1.4, smoothstep(0.65, 1.0, h) * uAnvil * 0.45);
+  vec2 wuv = worldToWeatherUV(p.xz - anvilShift);
+  vec4 weather = texture(uWeather, wuv);
+  float wCov = weather.r;
+  if (wCov <= uWeatherActiveThresh) return 0.0;
+
+  float anvilSpread = 0.0;
+  float hGrad = cumulusHeightProfile(h, weather.g, anvilSpread);
+  if (hGrad <= 0.001) return 0.0;
+
+  vec3 wind3 = vec3(uTime * 0.28, 0.0, uTime * 0.09);
+  vec3 sheared = p + wind3 + vec3(h * (0.55 + uAnvil * 0.85), 0.0, h * 0.20);
+  vec3 sp = sheared * 0.165;
+
+  float remappedCov = clamp((wCov - uWeatherActiveThresh) / max(1.0 - uWeatherActiveThresh, 0.05), 0.0, 1.0);
+  float islandMask = smoothstep(0.0, 0.65, remappedCov + anvilSpread * 0.28);
+  baseFetches++;
+
+  float baseShape = 0.0;
+  vec3 curlOffset = vec3(0.0);
+  if (uUseAtlas == 1) {
+    vec4 bt = texture(uNoiseAtlas, sp);
+    curlOffset = (bt.gbr - 0.5) * uCurl * (0.35 + 0.65 * h);
+    float lf = 0.625 * bt.g + 0.25 * bt.b + 0.125 * bt.a;
+    baseShape = mix(bt.r, lf, 0.36) * hGrad * (0.48 + 0.92 * islandMask);
+  } else {
+    baseShape = fbm4(sp * 2.5) * hGrad * (0.48 + 0.92 * islandMask);
+  }
+
+  float thresh = mix(0.48, 0.16, uCoverage);
+  float baseDensity = (baseShape - thresh) * 4.2;
+
+  float erosionAmp = uErosion * (1.0 - h * 0.32);
+  float maxDelta = 0.0;
+  float minDelta = -erosionAmp * 4.2;
+
+  bool doLod  = (mode == 1 && subMode == 1);
+  bool doDual = (mode == 1 && subMode == 2);
+
+  if (doLod) {
+    if (baseDensity <= 0.0 || distCam > 24.0) {
+      detailSkips++;
+      return clamp(baseDensity, 0.0, 1.0);
+    }
+  } else if (doDual) {
+    if (baseDensity + maxDelta <= 0.0 || baseDensity + minDelta >= 1.0) {
+      detailSkips++;
+      return clamp(baseDensity, 0.0, 1.0);
+    }
+  }
+
+  detailFetches++;
+  float detail = 0.0;
+  if (uUseAtlas == 1) {
+    vec3 dt = texture(uNoiseAtlas, sp * 2.95 + curlOffset + vec3(0.19, 0.37, 0.11)).gba;
+    detail = 0.625 * dt.x + 0.25 * dt.y + 0.125 * dt.z;
+  } else {
+    detail = valueNoise3(sp * 8.5 + curlOffset * 3.0);
+  }
+  return clamp((baseShape - (1.0 - detail) * erosionAmp - thresh) * 4.2, 0.0, 1.0);
+}
+
+float hgPhase(float cosTheta, float g) {
+  float g2 = g * g;
+  return (1.0 - g2) / (4.0 * PI * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4), 1.5));
+}
+
+// ---- 24-Hour Day-to-Night Physical Sky (Rayleigh + Mie + Ozone Twilight + Stars + Moon) ----
+vec3 starField(vec3 rd) {
+  if (rd.y < 0.0) return vec3(0.0);
+  vec3 cell = floor(rd * 260.0);
+  float h = hash31(cell);
+  if (h < 0.9965) return vec3(0.0);
+  vec3 center = normalize(cell + 0.5);
+  float d = length(rd - center) * 260.0;
+  float mag = pow(clamp(1.0 - d * 2.2, 0.0, 1.0), 4.0) * smoothstep(0.9965, 1.0, h);
+  vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.88, 0.72), fract(h * 91.7));
+  return tint * mag * 2.8;
+}
+
+vec3 physicalSky24h(vec3 rd, vec3 sunDir, vec3 moonDir, float camAlt) {
+  float mu = max(dot(rd, sunDir), 0.0);
+  float y = max(rd.y, 0.002);
+  float sunY = sunDir.y;
+
+  // Altitude thinning: higher up in stratosphere, zenith deepens toward space indigo!
+  float altFactor = clamp(1.0 - camAlt / 22.0, 0.35, 1.0);
+  float dayAmt = smoothstep(-0.08, 0.18, sunY);
+  float twiAmt = smoothstep(-0.24, -0.02, sunY) * (1.0 - smoothstep(0.04, 0.24, sunY));
+  float nightAmt = 1.0 - smoothstep(-0.16, 0.04, sunY);
+
+  float airView = 1.0 / (y + 0.085 * pow(max(y + 0.15, 0.01), -0.35));
+  float airSun  = 1.0 / (max(sunY, 0.01) + 0.095 * pow(max(sunY + 0.15, 0.01), -0.35));
+
+  vec3 betaR = vec3(0.055, 0.130, 0.310);
+  vec3 betaO = vec3(0.040, 0.042, 0.004);
+  vec3 extSun  = exp(-(betaR * 1.45 + betaO * 0.55) * airSun);
+  vec3 extView = exp(-(betaR * 0.30 + betaO * 0.16) * airView);
+
+  float rayPhase = 0.75 * (1.0 + mu * mu);
+  float miePhase = hgPhase(mu, 0.76) * 1.15;
+
+  vec3 nightZen = vec3(0.005, 0.010, 0.026);
+  vec3 nightHor = vec3(0.018, 0.028, 0.055);
+  vec3 dayZen   = vec3(0.042, 0.145, 0.440) * altFactor;
+  vec3 dayHor   = mix(vec3(0.75, 0.30, 0.12), vec3(0.32, 0.48, 0.72), smoothstep(0.02, 0.34, sunY));
+
+  vec3 zenithCol  = mix(nightZen, dayZen, dayAmt);
+  vec3 horizonCol = mix(nightHor, dayHor, dayAmt);
+  vec3 sky = mix(horizonCol, zenithCol, pow(clamp(rd.y, 0.0, 1.0), 0.52));
+
+  sky = sky * (0.68 + 0.32 * extView) + extSun * (rayPhase * 0.11 + miePhase * 0.28) * dayAmt;
+
+  // Deep magenta/peach Chappuis ozone twilight belt
+  float belt = exp(-abs(rd.y) * 6.5);
+  sky += mix(vec3(0.38, 0.14, 0.32), vec3(0.82, 0.28, 0.10), smoothstep(-0.14, 0.02, sunY))
+       * belt * twiAmt * (0.35 + 0.65 * mu);
+
+  // Subtle moonlight atmospheric glow
+  float muMoon = max(dot(rd, moonDir), 0.0);
+  sky += vec3(0.10, 0.14, 0.24) * pow(muMoon, 8.0) * nightAmt * smoothstep(-0.05, 0.15, moonDir.y);
+
+  // Crisp starfield fading in cleanly at twilight/night (and high stratosphere)
+  float starVis = clamp(nightAmt + (1.0 - altFactor) * 0.35, 0.0, 1.0) * smoothstep(0.02, 0.22, rd.y);
+  sky += starField(rd) * starVis;
+
+  return sky;
+}
+
+vec3 simpleSky(vec3 rd, vec3 sunDir) {
+  float dayAmt = smoothstep(-0.08, 0.15, sunDir.y);
+  float up = clamp(rd.y, 0.0, 1.0);
+  vec3 col = mix(vec3(0.36, 0.50, 0.70), vec3(0.06, 0.18, 0.48), pow(up, 0.55)) * (0.08 + 0.92 * dayAmt);
+  float s = max(dot(rd, sunDir), 0.0);
+  return col + vec3(0.95, 0.70, 0.40) * (0.14 * pow(s, 8.0) + 0.20 * pow(s, 64.0)) * dayAmt;
+}
+
+float lightMarch(vec3 p, vec3 lightDir, inout int bf, inout int df, inout int ds) {
+  float tau = 0.0;
+  float stepLen = 0.42;
+  for (int i = 0; i < 5; i++) {
+    p += lightDir * stepLen;
+    float alt = planetAltitude(p);
+    if (alt > CLOUD_TOP || alt < CLOUD_BASE) break;
+    tau += sampleCloudDensity(p, 999.0, 1, 1, bf, df, ds) * stepLen;
+    stepLen *= 1.42;
+  }
+  return tau;
+}
+
+float sampleSunCache(vec3 p, float h) {
+  vec3 c = texture(uSunCache, worldToWeatherUV(p.xz)).rgb * 6.0;
+  if (h < 0.5) return mix(c.r, c.g, h * 2.0);
+  return mix(c.g, c.b, (h - 0.5) * 2.0);
+}
+
+// Deterministic internal storm lightning flash (electric double-flicker inside dense towers)
+vec3 stormLightning(vec3 p) {
+  if (uLightningEnable == 0) return vec3(0.0);
+  float cycle = floor(uTime * 0.65);
+  float phase = fract(uTime * 0.65);
+  // Crisp double-flash envelope (active only ~12% of the time)
+  float f1 = exp(-pow((phase - 0.10) * 26.0, 2.0));
+  float f2 = exp(-pow((phase - 0.19) * 34.0, 2.0)) * 0.75;
+  float flash = (f1 + f2) * step(0.42, hash21(vec2(cycle, uSeed)));
+  if (flash < 0.01) return vec3(0.0);
+
+  vec2 boltXZ = uCameraPos.xz + vec2((hash21(vec2(cycle, 1.3)) - 0.5) * 16.0, (hash21(vec2(cycle, 7.9)) - 0.5) * 16.0);
+  vec3 boltPos = vec3(boltXZ.x, 2.9, boltXZ.y);
+  float d2 = dot(p - boltPos, p - boltPos);
+  return vec3(0.55, 0.72, 1.0) * flash * (7.5 / (1.0 + d2 * 0.35));
+}
+`;
+
+const CLOUD_FRAG_BODY = `
+float distToNextMipCell(vec2 xzWind, vec2 rdxz, float cellSz) {
+  vec2 cell = floor(xzWind / cellSz);
+  vec2 bMin = cell * cellSz;
+  vec2 bMax = bMin + cellSz;
+  float tx = rdxz.x > 1e-5 ? (bMax.x - xzWind.x) / rdxz.x : (rdxz.x < -1e-5 ? (bMin.x - xzWind.x) / rdxz.x : 1e6);
+  float tz = rdxz.y > 1e-5 ? (bMax.y - xzWind.y) / rdxz.y : (rdxz.y < -1e-5 ? (bMin.y - xzWind.y) / rdxz.y : 1e6);
+  return max(min(tx, tz), uCellWorld * 0.5) + 0.02;
+}
+
+vec4 evaluateCloud(
+  vec3 ro, vec3 rd, vec3 lightDir, vec3 lightCol, vec3 skyZenith, vec3 skyHorizon,
+  int mode, int subMode, vec2 fragCoord,
+  out int stepsTaken, out int skippedSteps, out int detailFetches, out int detailSkips,
+  out float cloudEntryT
+) {
+  stepsTaken = 0; skippedSteps = 0; detailFetches = 0; detailSkips = 0;
+  cloudEntryT = 22.0;
+  int baseFetches = 0;
+
+  if (uLayerCumulus == 0) return vec4(0.0, 0.0, 0.0, 1.0);
+
+  // Full 3D fly-through shell interval (works below, inside, AND above the cloud deck!)
+  vec2 hit = cloudShellInterval(ro.y, rd.y, CLOUD_BASE, CLOUD_TOP);
+  if (hit.y <= hit.x || hit.y <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
+
+  // Clip against curved Earth ground if looking down from above
+  float tGround = sphereHits(ro.y, rd.y, 0.0).x;
+  float t0 = hit.x;
+  float t1 = min(hit.y, t0 + MAX_SPAN);
+  if (tGround > 0.0) t1 = min(t1, tGround);
+  if (t1 <= t0) return vec4(0.0, 0.0, 0.0, 1.0);
+  cloudEntryT = t0;
+
+  int maxSteps = max(uSteps, 1);
+  float dt = (t1 - t0) / float(maxSteps);
+
+  int jitterKind = (mode == 2) ? subMode : 4;
+  if (mode == 2 && subMode == 0) jitterKind = 0;
+  float jitter = sampleJitter(fragCoord, jitterKind, uFrameIndex);
+  float t = t0 + dt * jitter;
+
+  float T = 1.0;
+  vec3 acc = vec3(0.0);
+  float cosTheta = dot(rd, lightDir);
+  vec3 ambBase = mix(skyZenith * 0.65, skyHorizon * 0.50, 0.45);
+  vec3 ambTop  = mix(skyHorizon * 0.85, vec3(0.68, 0.76, 0.90) * length(lightCol) * 0.25, 0.50) * 0.75;
+
+  float horizSpeed = max(length(rd.xz), 1e-4);
+  vec2 wind = vec2(uTime * 0.28, uTime * 0.09);
+
+  bool useMipSkip  = (mode == 0 && subMode == 1);
+  bool useSdfSkip  = (mode == 0 && subMode == 2) || (mode == 3) || (mode == 4);
+  bool useSunCache = (mode == 4 && subMode == 1);
+
+  for (int i = 0; i < 256; i++) {
+    if (i >= maxSteps || t >= t1 || T < 0.01) break;
+    vec3 p = ro + rd * t;
+
+    if (useMipSkip && uAnvil < 0.05) {
+      vec2 wuv = worldToWeatherUV(p.xz);
+      float m3 = textureLod(uWeatherMaxMip, wuv, 3.0).r;
+      if (m3 <= 0.001) { skippedSteps++; t += distToNextMipCell(p.xz + wind + 0.5 * uWeatherWorldSize, rd.xz, uCellWorld * 8.0); continue; }
+      float m2 = textureLod(uWeatherMaxMip, wuv, 2.0).r;
+      if (m2 <= 0.001) { skippedSteps++; t += distToNextMipCell(p.xz + wind + 0.5 * uWeatherWorldSize, rd.xz, uCellWorld * 4.0); continue; }
+      float m1 = textureLod(uWeatherMaxMip, wuv, 1.0).r;
+      if (m1 <= 0.001) { skippedSteps++; t += distToNextMipCell(p.xz + wind + 0.5 * uWeatherWorldSize, rd.xz, uCellWorld * 2.0); continue; }
+      float m0 = textureLod(uWeatherMaxMip, wuv, 0.0).r;
+      if (m0 <= 0.001) { skippedSteps++; t += max(dt, uCellWorld * 0.5); continue; }
+    } else if (useSdfSkip && uAnvil < 0.05) {
+      vec2 wuv = worldToWeatherUV(p.xz);
+      float dSafe = texture(uWeatherSDF, wuv).r * uSdfMaxWorld;
+      if (dSafe > dt * horizSpeed) { skippedSteps++; t += max(dSafe / horizSpeed, dt); continue; }
+    }
+
+    stepsTaken++;
+    float d = sampleCloudDensity(p, t, mode, subMode, baseFetches, detailFetches, detailSkips);
+    if (d > 0.002) {
+      float alt = planetAltitude(p);
+      float h = clamp((alt - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE), 0.0, 1.0);
+      float sigma = d * uDensity;
+      float rawTau = useSunCache ? sampleSunCache(p, h) : lightMarch(p, lightDir, baseFetches, detailFetches, detailSkips);
+      float tauL = rawTau * uDensity * uShadowDepth;
+
+      float ms = 0.0;
+      float a = 1.0, b = 1.0, c = 1.0;
+      for (int oct = 0; oct < 3; oct++) {
+        float pOct = mix(hgPhase(cosTheta, 0.78 * c), hgPhase(cosTheta, -0.28 * c), 0.30);
+        ms += a * exp(-tauL * b) * pOct;
+        a *= 0.46; b *= 0.34; c *= 0.52;
+      }
+      float silverBoost = 1.0 + uSilver * pow(max(cosTheta, 0.0), 6.0) * exp(-tauL * 0.50);
+      float powder = 0.32 + 1.10 * (1.0 - exp(-2.4 * d * dt * uDensity));
+      vec3 direct = lightCol * ms * silverBoost * mix(1.0, powder, smoothstep(0.45, -0.25, cosTheta));
+
+      vec3 ambient = mix(ambBase, ambTop, smoothstep(0.06, 0.88, h)) * (0.55 + 0.45 * exp(-tauL * 0.45));
+      vec3 S = direct + ambient + stormLightning(p);
+
+      float stepT = exp(-sigma * dt);
+      acc += T * S * (1.0 - stepT);
+      T *= stepT;
+    }
+    t += dt;
+  }
+
+  return vec4(acc, T);
+}
+
+// ---- ES-024: Volumetric Crepuscular God Rays & Localized Rain Shafts below cloud base ----
+void evaluateSubCloudAtmosphere(
+  vec3 ro, vec3 rd, vec3 lightDir, vec3 lightCol, float tMaxDist, vec2 fragCoord,
+  out vec3 godRayAdd, out vec4 rainLayer
+) {
+  godRayAdd = vec3(0.0);
+  rainLayer = vec4(0.0, 0.0, 0.0, 1.0);
+  if (ro.y >= CLOUD_BASE + 0.6) return;
+  if (uGodRaysEnable == 0 && uRainEnable == 0) return;
+
+  float tEnd = min(tMaxDist, 16.0);
+  if (tEnd <= 0.3) return;
+
+  const int N_AIR = 10;
+  float dt = tEnd / float(N_AIR);
+  float j = ignBlueApprox(fragCoord);
+  float lY = max(lightDir.y, 0.14);
+  float mu = max(dot(rd, lightDir), 0.0);
+  float phaseAir = hgPhase(mu, 0.68) * 1.4 + 0.08;
+  float rayT = 1.0;
+
+  for (int i = 0; i < N_AIR; i++) {
+    float t = (float(i) + j) * dt;
+    vec3 p = ro + rd * t;
+    float alt = planetAltitude(p);
+    if (alt < 0.0 || alt > CLOUD_BASE) continue;
+
+    if (uGodRaysEnable == 1 && lightDir.y > 0.02) {
+      vec3 proj = p + lightDir * ((CLOUD_BASE + 0.8 - alt) / lY);
+      float occ = texture(uWeather, worldToWeatherUV(proj.xz)).r;
+      float sunlit = 1.0 - smoothstep(uWeatherActiveThresh, uWeatherActiveThresh + 0.30, occ);
+      godRayAdd += sunlit * lightCol * phaseAir * (dt * 0.028 * uGodRaysAmt);
+    }
+
+    if (uRainEnable == 1) {
+      float covHere = texture(uWeather, worldToWeatherUV(p.xz)).r;
+      float rainMask = smoothstep(0.66, 0.90, covHere);
+      if (rainMask > 0.01) {
+        // Vertically stretched precipitation streaks (virga / rain curtain)
+        float streak = valueNoise3(vec3(p.xz * 2.4, alt * 0.35 + uTime * 2.2));
+        float rdens = rainMask * smoothstep(0.32, 0.85, streak) * 0.22;
+        float st = exp(-rdens * dt);
+        vec3 rCol = vec3(0.18, 0.23, 0.30) * (0.35 + 0.65 * clamp(lightDir.y * 2.5, 0.1, 1.0));
+        rainLayer.rgb += rayT * rCol * (1.0 - st);
+        rayT *= st;
+      }
+    }
+  }
+  rainLayer.a = rayT;
+}
+
+vec3 heatMap(float x) {
+  x = clamp(x, 0.0, 1.0);
+  return mix(
+    mix(vec3(0.05, 0.12, 0.35), vec3(0.10, 0.85, 0.65), smoothstep(0.0, 0.5, x)),
+    vec3(1.0, 0.25, 0.15),
+    smoothstep(0.5, 1.0, x)
+  );
+}
+
+vec3 applyLook(vec3 col) {
+  col *= uExposure;
+  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+  col = clamp(col, 0.0, 1.0);
+  col = pow(col, vec3(1.0 / 2.2));
+  col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
+  return col;
+}
+
+void main() {
+  vec2 uv = vUv;
+  int sub = (uSplitEnable == 1) ? ((uv.x < uSplit) ? uLeftSubMode : uRightSubMode) : uSubMode;
+
+  if (uDiagnostic == 5) {
+    vec2 wuv = fract(uv + vec2(uTime * 0.28, uTime * 0.09) / uWeatherWorldSize);
+    vec4 w = texture(uWeather, wuv);
+    float m0 = textureLod(uWeatherMaxMip, wuv, 0.0).r;
+    float sdf = texture(uWeatherSDF, wuv).r;
+    vec3 c = (m0 > 0.001)
+      ? mix(vec3(0.20, 0.65, 0.52), vec3(1.0, 0.96, 0.90), w.r)
+      : mix(vec3(0.05, 0.10, 0.26), vec3(0.18, 0.45, 0.82), sdf) + vec3(0.05, 0.10, 0.18) * (0.5 + 0.5 * sin(sdf * 52.0));
+    c += vec3(0.28, 0.08, 0.26) * w.b * 0.45;
+    if (uSplitEnable == 1 && abs(uv.x - uSplit) < 1.5 / uResolution.x) c = vec3(1.0, 0.85, 0.35);
+    fragColor = vec4(c, 1.0);
+    return;
+  }
+
+  if (uDiagnostic == 6) {
+    float j = sampleJitter(floor(gl_FragCoord.xy / 4.0), (uMode == 2) ? sub : 4, uFrameIndex);
+    vec3 c = vec3(j);
+    if (uSplitEnable == 1 && abs(uv.x - uSplit) < 1.5 / uResolution.x) c = vec3(1.0, 0.85, 0.35);
+    fragColor = vec4(c, 1.0);
+    return;
+  }
+
+  vec2 p = (uv * 2.0 - 1.0) * vec2(uResolution.x / uResolution.y, 1.0);
+  vec3 ro = uCameraPos;
+  vec3 fwd = vec3(sin(uYaw) * cos(uPitch), sin(uPitch), cos(uYaw) * cos(uPitch));
+  vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+  vec3 up = cross(right, fwd);
+  vec3 rd = normalize(fwd * 1.18 + p.x * right + p.y * up);
+
+  float el = radians(uSunElev);
+  float az = radians(uSunAzim);
+  vec3 sunDir = normalize(vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az)));
+  // Moon positioned high on the opposite hemisphere when sun sets
+  float mEl = radians(clamp(-uSunElev + 24.0, -30.0, 62.0));
+  float mAz = az + 2.65;
+  vec3 moonDir = normalize(vec3(cos(mEl) * sin(mAz), sin(mEl), cos(mEl) * cos(mAz)));
+
+  float dayAmt = smoothstep(-0.06, 0.14, sunDir.y);
+  vec3 sunCol  = mix(vec3(1.0, 0.38, 0.14), vec3(1.0, 0.95, 0.86), smoothstep(0.02, 0.32, sunDir.y)) * 2.55 * dayAmt;
+  vec3 moonCol = vec3(0.32, 0.44, 0.68) * 0.72 * (1.0 - dayAmt) * smoothstep(-0.02, 0.16, moonDir.y);
+  vec3 activeLightDir = (dayAmt > 0.25) ? sunDir : moonDir;
+  vec3 activeLightCol = (dayAmt > 0.25) ? sunCol : moonCol;
+
+  bool usePhysSky = (uPhysicalSky == 1);
+  if (uMode == 5) usePhysSky = (sub == 1);
+  vec3 skyZenith  = usePhysSky ? physicalSky24h(vec3(0.0, 1.0, 0.0), sunDir, moonDir, ro.y) : simpleSky(vec3(0.0, 1.0, 0.0), sunDir);
+  vec3 skyHorizon = usePhysSky ? physicalSky24h(normalize(vec3(rd.x, 0.06, rd.z)), sunDir, moonDir, ro.y) : simpleSky(normalize(vec3(rd.x, 0.06, rd.z)), sunDir);
+
+  int stepsTaken = 0, skippedSteps = 0, detailFetches = 0, detailSkips = 0;
+  float cloudEntryT = 22.0;
+  vec4 cloud = evaluateCloud(ro, rd, activeLightDir, activeLightCol, skyZenith, skyHorizon, uMode, sub, gl_FragCoord.xy, stepsTaken, skippedSteps, detailFetches, detailSkips, cloudEntryT);
+
+  if (uDiagnostic == 1) { fragColor = vec4(heatMap(float(stepsTaken) / float(max(uSteps, 1))), 1.0); return; }
+  if (uDiagnostic == 2) { fragColor = vec4(heatMap(float(skippedSteps) / float(max(stepsTaken + skippedSteps, 1))), 1.0); return; }
+  if (uDiagnostic == 3) { fragColor = vec4(heatMap(float(detailFetches) / float(max(uSteps, 1))), 1.0); return; }
+  if (uDiagnostic == 4) { fragColor = vec4(vec3(cloud.a), 1.0); return; }
+  if (uDiagnostic == 7) {
+    float r = clamp(float(stepsTaken) / float(max(uSteps, 1)), 0.0, 1.0);
+    float g = clamp(float(skippedSteps) / float(max(stepsTaken + skippedSteps, 1)), 0.0, 1.0);
+    float b = clamp(float(detailFetches) / float(max(uSteps, 1)), 0.0, 1.0);
+    fragColor = vec4(r, g, b, cloud.a);
+    return;
+  }
+
+  vec3 sky = usePhysSky ? physicalSky24h(rd, sunDir, moonDir, ro.y) : simpleSky(rd, sunDir);
+  float mu = max(dot(rd, sunDir), 0.0);
+  float muM = max(dot(rd, moonDir), 0.0);
+
+  // Crisp Sun disc & Lunar disc (with subtle maria texture) added BEFORE clouds so clouds occlude them
+  if (sunDir.y > -0.02) {
+    sky += vec3(10.0, 7.8, 5.2) * smoothstep(0.99985, 0.99996, mu) * smoothstep(-0.02, 0.04, sunDir.y);
+  }
+  if (moonDir.y > -0.02 && dayAmt < 0.85) {
+    float mDisc = smoothstep(0.99972, 0.99986, muM);
+    float maria = 0.72 + 0.28 * valueNoise3(rd * 42.0);
+    sky += vec3(0.85, 0.90, 1.0) * mDisc * maria * 2.4 * (1.0 - dayAmt * 0.75);
+  }
+
+  // Layer 3: Ice Cirrus (9.6 km — visible from below OR from stratosphere!)
+  if (uLayerCirrus == 1) {
+    float tCir = hitLayerAlt(ro.y, rd.y, CIRRUS_ALT);
+    if (tCir > 0.0 && tCir < 95.0) {
+      vec3 cp = ro + rd * tCir;
+      vec2 wuvC = fract((cp.xz + vec2(uTime * 0.45, uTime * 0.14)) / (uWeatherWorldSize * 1.8) + 0.5);
+      float macroCir = texture(uWeather, wuvC).a;
+      vec2 cuv = cp.xz * 0.045 + vec2(uTime * 0.015, uTime * 0.005);
+      float warp = valueNoise3(vec3(cuv * 1.4, 2.7));
+      float streak = valueNoise3(vec3(cuv * vec2(0.85, 4.2) + warp * 1.15, 5.1));
+      float fine   = valueNoise3(vec3(cuv * vec2(2.4, 8.8) + streak * 0.75, 8.3));
+      float cirD = smoothstep(0.46, 0.90, (streak * 0.62 + fine * 0.38) * (0.45 + 0.75 * macroCir)) * exp(-tCir * 0.014);
+      vec3 cirLit = mix(vec3(0.16, 0.22, 0.36), mix(vec3(1.0, 0.55, 0.32), vec3(0.95, 0.97, 1.0), smoothstep(0.04, 0.28, sunDir.y)), dayAmt);
+      sky = mix(sky, cirLit * (0.85 + 0.40 * pow(mu, 4.0)), cirD * 0.48);
+    }
+  }
+
+  // Layer 2: Mid-altitude Altocumulus (6.6 km — visible from below OR above!)
+  if (uLayerAlto == 1) {
+    float tAlt = hitLayerAlt(ro.y, rd.y, ALTO_ALT);
+    if (tAlt > 0.0 && tAlt < 75.0) {
+      vec3 ap = ro + rd * tAlt;
+      vec2 wuvA = fract((ap.xz + vec2(uTime * 0.36, uTime * 0.12)) / (uWeatherWorldSize * 1.25) + 0.5);
+      float macroAlto = texture(uWeather, wuvA).b;
+      vec3 asp = (ap + vec3(uTime * 0.36, 0.0, uTime * 0.12)) * 0.18;
+      float puff = (uUseAtlas == 1) ? texture(uNoiseAtlas, asp).g : valueNoise3(asp * 3.0);
+      float altoD = smoothstep(0.36, 0.78, macroAlto * (0.55 + 0.75 * puff)) * exp(-tAlt * 0.018);
+      float puffSun = (uUseAtlas == 1) ? texture(uNoiseAtlas, asp + activeLightDir * 0.12).g : valueNoise3((asp + activeLightDir * 0.12) * 3.0);
+      float altoLit = clamp(0.45 + 0.75 * (puff - puffSun + 0.35), 0.25, 1.15);
+      vec3 altoSun = mix(vec3(0.18, 0.24, 0.38), mix(vec3(1.0, 0.48, 0.24), vec3(0.98, 0.96, 0.92), smoothstep(0.04, 0.30, sunDir.y)), dayAmt);
+      vec3 altoCol = mix(skyZenith * 0.95, altoSun, altoLit * 0.75);
+      sky = mix(sky, altoCol, altoD * 0.60);
+    }
+  }
+
+  // Curved Earth Ground Plane (visible from ground OR from 10 km altitude!)
+  float tGround = sphereHits(ro.y, rd.y, 0.0).x;
+  vec3 bg = sky;
+  if (uGroundEnable == 1 && tGround > 0.0) {
+    vec3 gp = ro + rd * tGround;
+    float lY = max(activeLightDir.y, 0.14);
+    vec3 proj = gp + activeLightDir * ((CLOUD_BASE + 1.0) / lY);
+    float shadowCov = texture(uWeather, worldToWeatherUV(proj.xz)).r;
+    float shadow = 1.0 - smoothstep(uWeatherActiveThresh, uWeatherActiveThresh + 0.35, shadowCov) * 0.72;
+    vec3 albedo = mix(vec3(0.06, 0.08, 0.06), vec3(0.12, 0.11, 0.09), valueNoise3(gp * 0.28));
+    vec3 gCol = albedo * (skyZenith * 0.95 + activeLightCol * 0.38 * shadow);
+    float fog = 1.0 - exp(-tGround * 0.022);
+    bg = mix(gCol, skyHorizon * 0.92, clamp(fog, 0.0, 1.0));
+  }
+
+  // Composite Layer 1 Cumulus over background (with horizon fade only when viewing near horizon from below)
+  float hFade = (ro.y < CLOUD_BASE) ? smoothstep(0.004, uHorizonFade, rd.y) : 1.0;
+  vec3 col = mix(bg, bg * cloud.a + cloud.rgb, hFade);
+
+  // Add Volumetric God Rays + Localized Rain Shafts between camera and cloud/ground
+  float subMax = (tGround > 0.0) ? min(tGround, cloudEntryT) : cloudEntryT;
+  vec3 godRayAdd; vec4 rainLayer;
+  evaluateSubCloudAtmosphere(ro, rd, activeLightDir, activeLightCol, subMax, gl_FragCoord.xy, godRayAdd, rainLayer);
+  col = col * rainLayer.a + rainLayer.rgb + godRayAdd;
+
+  col = applyLook(col);
+  if (uSplitEnable == 1 && abs(uv.x - uSplit) < 1.5 / uResolution.x) {
+    col = vec3(1.0, 0.85, 0.35);
+  }
+  fragColor = vec4(col, 1.0);
+}`;
+
+const TEMPORAL_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform sampler2D uCurrent;
+uniform sampler2D uHistory;
+uniform vec2 uResolution;
+uniform float uBlend;
+uniform int uReset;
+uniform float uYaw;
+uniform float uPitch;
+uniform float uPrevYaw;
+uniform float uPrevPitch;
+
+vec3 rayFromAngles(vec2 uv, float yaw, float pitch, float aspect) {
+  vec2 p = (uv * 2.0 - 1.0) * vec2(aspect, 1.0);
+  vec3 fwd = vec3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch));
+  vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+  vec3 up = cross(right, fwd);
+  return normalize(fwd * 1.18 + p.x * right + p.y * up);
+}
+
+void main() {
+  vec4 cur = texture(uCurrent, vUv);
+  if (uReset == 1 || uBlend >= 0.999) { fragColor = cur; return; }
+
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  vec3 rd = rayFromAngles(vUv, uYaw, uPitch, aspect);
+
+  vec3 pFwd = vec3(sin(uPrevYaw) * cos(uPrevPitch), sin(uPrevPitch), cos(uPrevYaw) * cos(uPrevPitch));
+  vec3 pRight = normalize(cross(pFwd, vec3(0.0, 1.0, 0.0)));
+  vec3 pUp = cross(pRight, pFwd);
+
+  float zProj = dot(rd, pFwd);
+  if (zProj <= 0.05) { fragColor = cur; return; }
+  vec2 prevP = vec2(dot(rd, pRight), dot(rd, pUp)) * (1.18 / zProj);
+  vec2 prevUv = vec2(prevP.x / aspect, prevP.y) * 0.5 + 0.5;
+  if (prevUv.x < 0.002 || prevUv.x > 0.998 || prevUv.y < 0.002 || prevUv.y > 0.998) { fragColor = cur; return; }
+
+  vec2 texel = 1.0 / uResolution;
+  vec3 cMin = cur.rgb, cMax = cur.rgb;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      vec3 s = texture(uCurrent, vUv + vec2(float(dx), float(dy)) * texel).rgb;
+      cMin = min(cMin, s); cMax = max(cMax, s);
+    }
+  }
+  vec3 hist = clamp(texture(uHistory, prevUv).rgb, cMin, cMax);
+  fragColor = vec4(mix(hist, cur.rgb, uBlend), 1.0);
+}`;
+
+const EXPERIMENTS = [
+  {
+    id: "EXP-02", short: "EXP-02 Skip", mode: 0,
+    title: "Empty-Space Skipping (Mip vs SDF)",
+    math: "ES-003 max-density mip & ES-002 periodic 2D SDF skip clear sky across discrete cloud islands (auto-disabled when Anvil overhang > 0.05 to keep bounds exact).",
+    subModes: [
+      { id: 0, label: "Blind" },
+      { id: 1, label: "Max-Mip (ES-003)" },
+      { id: 2, label: "2D SDF (ES-002)" }
+    ]
+  },
+  {
+    id: "EXP-03", short: "EXP-03 Bounds", mode: 1,
+    title: "Hierarchical & Dual-Bound Rejection",
+    math: "ES-004 skips detail outside base or beyond 24 km. ES-005 skips detail when empty OR saturated opaque core — exact equivalence.",
+    subModes: [
+      { id: 0, label: "Full Detail" },
+      { id: 1, label: "LOD (ES-004)" },
+      { id: 2, label: "Dual-Bound (ES-005)" }
+    ]
+  },
+  {
+    id: "EXP-08", short: "EXP-08 Jitter", mode: 2,
+    title: "Sampling Sequences (Raw Single-Frame)",
+    math: "Offsets ray start t₀ = t_entry + Δt·j(x,y) without temporal blur so raw banding vs frequency spectrum stays visible.",
+    subModes: [
+      { id: 0, label: "Uniform" },
+      { id: 1, label: "White" },
+      { id: 2, label: "Bayer 4×4" },
+      { id: 3, label: "R2" },
+      { id: 4, label: "IGN Blue" }
+    ]
+  },
+  {
+    id: "EXP-07", short: "EXP-07 Reproj", mode: 3,
+    title: "Motion-Reprojected Temporal (ES-011)",
+    math: "Projects each ray into previous camera (prevYaw, prevPitch) + 3×3 neighborhood clamping — smooth at 16–32 steps even while flying/orbiting!",
+    subModes: [
+      { id: 0, label: "Single Frame" },
+      { id: 1, label: "Motion Reproj" }
+    ]
+  },
+  {
+    id: "EXP-09", short: "EXP-09 Light", mode: 4,
+    title: "Cached Sun/Moon Illumination (ES-014)",
+    math: "Replaces the 5-step inner shadow march with 1 texture fetch into a live 128² GPU optical-depth pre-pass cache.",
+    subModes: [
+      { id: 0, label: "5-Step Shadow" },
+      { id: 1, label: "Cached Light (ES-014)" }
+    ]
+  },
+  {
+    id: "EXP-11", short: "EXP-11 Sky", mode: 5,
+    title: "24h Sky Atmosphere Model",
+    math: "Compares simple gradient sky vs 24h Rayleigh + Mie + Chappuis Ozone twilight, stars, and moonlit clouds.",
+    subModes: [
+      { id: 0, label: "Simple Gradient" },
+      { id: 1, label: "24h Physical Sky" }
+    ]
+  }
+];
+
+const LOOK_PRESETS = [
+  { id: "fair",    label: "Fair Cumulus",   elev: 26,  azim: 24,  cov: 0.44, density: 1.85, shadow: 1.45, silver: 0.55, erosion: 0.28, curl: 0.22, anvil: 0.00, rays: 0.75, exposure: 1.00, contrast: 1.12, haze: 0.14, cumulus: 1, alto: 1, cirrus: 1, godRays: 1, rain: 0, lightning: 0, physSky: 1, ground: 1 },
+  { id: "sunset",  label: "Golden Rays",    elev: 8,   azim: 18,  cov: 0.48, density: 1.95, shadow: 1.55, silver: 0.95, erosion: 0.28, curl: 0.26, anvil: 0.15, rays: 1.45, exposure: 1.14, contrast: 1.18, haze: 0.12, cumulus: 1, alto: 1, cirrus: 1, godRays: 1, rain: 0, lightning: 0, physSky: 1, ground: 1 },
+  { id: "storm",   label: "Thunderstorm",   elev: 14,  azim: -38, cov: 0.70, density: 2.55, shadow: 2.00, silver: 0.35, erosion: 0.30, curl: 0.34, anvil: 0.85, rays: 0.40, exposure: 0.90, contrast: 1.26, haze: 0.12, cumulus: 1, alto: 1, cirrus: 0, godRays: 1, rain: 1, lightning: 1, physSky: 1, ground: 1 },
+  { id: "twilight",label: "Ozone Twilight", elev: -5,  azim: 22,  cov: 0.46, density: 1.85, shadow: 1.50, silver: 0.80, erosion: 0.28, curl: 0.24, anvil: 0.10, rays: 0.50, exposure: 1.25, contrast: 1.16, haze: 0.12, cumulus: 1, alto: 1, cirrus: 1, godRays: 0, rain: 0, lightning: 0, physSky: 1, ground: 1 },
+  { id: "moon",    label: "Moonlit Night",  elev: -18, azim: 20,  cov: 0.44, density: 1.75, shadow: 1.35, silver: 0.70, erosion: 0.26, curl: 0.22, anvil: 0.00, rays: 0.00, exposure: 1.35, contrast: 1.15, haze: 0.12, cumulus: 1, alto: 1, cirrus: 1, godRays: 0, rain: 0, lightning: 0, physSky: 1, ground: 1 }
+];
+
+
+
+
+
+const DEFAULT_FRAG = `#version 300 es\n${COMMON_GLSL}\n${CLOUD_FRAG_BODY}`;
+const STEP_OPTIONS = [8, 16, 32, 64, 128, 256];
+const FPS_OPTIONS = [
+  { value: 0, label: "Unlim" }, { value: 60, label: "60" },
+  { value: 30, label: "30" }, { value: 20, label: "20" }, { value: 15, label: "15" }
+];
+const DIAG_OPTIONS = [
+  { id: 0, label: "Beauty" }, { id: 1, label: "Steps" }, { id: 2, label: "Skips" },
+  { id: 3, label: "Detail" }, { id: 4, label: "T" }, { id: 5, label: "Map+SDF" }, { id: 6, label: "Jitter" }
+];
+const CAMERAS = {
+  ground: { label: "Ground (0.1k)",     pos: [0, 0.12, 0], yaw: 0.20, pitch: 0.30 },
+  low:    { label: "Low Fly (1.2k)",    pos: [0, 1.20, 0], yaw: 0.24, pitch: 0.14 },
+  inside: { label: "In Clouds (3.2k)",  pos: [0, 3.20, 0], yaw: 0.20, pitch: 0.02 },
+  above:  { label: "Sea of Clouds (6.8k)", pos: [0, 6.80, 0], yaw: 0.25, pitch: -0.22 },
+  strat:  { label: "Stratosphere (10.8k)", pos: [0, 10.80, 0], yaw: 0.22, pitch: -0.32 }
+};
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("glCanvas");
+const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true });
+if (!gl) { $("hud").textContent = "WebGL2 is required but unavailable."; throw new Error("No WebGL2"); }
+const timerExt = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+$("gpuBadge").textContent = timerExt ? "GPU Timer ✓" : "CPU Timer";
+
+let cloudProg = null, uCloud = {};
+let tempProg = null, uTemp = {};
+let lightProg = null, uLight = {};
+let texAtlas = null, texWeather = null, texMaxMip = null, texSDF = null;
+let weatherObj = null, accelObj = null, atlasObj = null;
+let fboCur = null, texCur = null, fboHist = [null, null], texHist = [null, null], histIdx = 0;
+let fboSun = null, texSun = null;
+let fboScore = null, texScore = null, lastStepScore = null;
+let fboW = 0, fboH = 0;
+let lastBenchReport = null;
+
+const state = {
+  expIdx: 0, subMode: 2, leftSub: 0, rightSub: 2, split: 0.5, splitEnable: false,
+  useAtlas: 1, atlasSize: 64, steps: 64, scale: 1.0, diag: 0, fpsCap: 0,
+  camKey: "ground", yaw: 0.20, pitch: 0.30, prevYaw: 0.20, prevPitch: 0.30, camPos: [0, 0.12, 0],
+  seed: 42, elev: 26, azim: 24, coverage: 0.44,
+  exposure: 1.00, contrast: 1.12, density: 1.85, shadowDepth: 1.45, silver: 0.55, erosion: 0.28, curl: 0.22,
+  anvil: 0.00, godRaysAmt: 0.75, horizonFade: 0.14,
+  layerCumulus: 1, layerAlto: 1, layerCirrus: 1, godRaysEnable: 1, rainEnable: 0, lightningEnable: 0,
+  physicalSky: 1, groundEnable: 1, timelapse: false,
+  temporalBlend: 0.14, paused: false, time: 0.0, frameIndex: 0, resetHistory: 1, editorOpen: false
+};
+
+const keys = new Set();
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(s); gl.deleteShader(s); throw new Error(log || "Compile error");
+  }
+  return s;
+}
+
+function linkProgram(vsSrc, fsSrc, uniformNames) {
+  const vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+  const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+  const p = gl.createProgram();
+  gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+  gl.deleteShader(vs); gl.deleteShader(fs);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error(log || "Link error");
+  }
+  const map = {};
+  for (const n of uniformNames) map[n] = gl.getUniformLocation(p, n);
+  return { program: p, uniforms: map };
+}
+
+function applyCompile(src) {
+  try {
+    const res = linkProgram(VERTEX_SHADER, src, [
+      "uResolution","uTime","uSeed","uCameraPos","uYaw","uPitch","uSunElev","uSunAzim","uCoverage",
+      "uSteps","uMode","uSubMode","uUseAtlas","uDiagnostic","uSplit","uSplitEnable","uLeftSubMode",
+      "uRightSubMode","uFrameIndex","uLayerCumulus","uLayerAlto","uLayerCirrus","uGroundEnable",
+      "uPhysicalSky","uGodRaysEnable","uRainEnable","uLightningEnable","uExposure","uContrast",
+      "uDensity","uShadowDepth","uSilver","uErosion","uCurl","uAnvil","uGodRaysAmt","uHorizonFade",
+      "uWeatherWorldSize","uSdfMaxWorld","uWeatherActiveThresh","uCellWorld",
+      "uNoiseAtlas","uWeather","uWeatherMaxMip","uWeatherSDF","uSunCache"
+    ]);
+    if (cloudProg) gl.deleteProgram(cloudProg);
+    cloudProg = res.program; uCloud = res.uniforms;
+    state.resetHistory = 1;
+    $("shaderError").style.display = "none";
+    $("shaderStatus").style.display = "block";
+    $("shaderStatus").textContent = "Compiled cleanly.";
+  } catch (e) {
+    $("shaderStatus").style.display = "none";
+    $("shaderError").style.display = "block";
+    $("shaderError").textContent = e.message;
+  }
+}
+
+function initAuxPrograms() {
+  const tp = linkProgram(VERTEX_SHADER, TEMPORAL_FRAG, [
+    "uCurrent", "uHistory", "uResolution", "uBlend", "uReset", "uYaw", "uPitch", "uPrevYaw", "uPrevPitch"
+  ]);
+  tempProg = tp.program; uTemp = tp.uniforms;
+
+  const lp = linkProgram(VERTEX_SHADER, LIGHT_CACHE_FRAG, [
+    "uTime", "uCoverage", "uLightDir", "uWeatherWorldSize", "uWeatherActiveThresh", "uWeather", "uNoiseAtlas"
+  ]);
+  lightProg = lp.program; uLight = lp.uniforms;
+}
+
+function createRT(w, h, wrap = gl.CLAMP_TO_EDGE) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { fbo, tex };
+}
+
+function ensureFBOs(w, h) {
+  if (!fboSun) { const rt = createRT(128, 128, gl.REPEAT); fboSun = rt.fbo; texSun = rt.tex; }
+  if (fboW === w && fboH === h) return;
+  if (fboCur) gl.deleteFramebuffer(fboCur);
+  if (texCur) gl.deleteTexture(texCur);
+  for (let i = 0; i < 2; i++) {
+    if (fboHist[i]) gl.deleteFramebuffer(fboHist[i]);
+    if (texHist[i]) gl.deleteTexture(texHist[i]);
+  }
+  const c = createRT(w, h), h0 = createRT(w, h), h1 = createRT(w, h);
+  fboCur = c.fbo; texCur = c.tex;
+  fboHist = [h0.fbo, h1.fbo]; texHist = [h0.tex, h1.tex];
+  fboW = w; fboH = h; state.resetHistory = 1;
+}
+
+function uploadAtlas(size, seed) {
+  atlasObj = buildNoiseAtlas3D(size, seed);
+  if (texAtlas) gl.deleteTexture(texAtlas);
+  texAtlas = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_3D, texAtlas);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.REPEAT);
+  gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, size, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, atlasObj.data);
+  state.resetHistory = 1;
+}
+
+function uploadWeather(seed) {
+  weatherObj = buildWeatherField2D(128, seed);
+  if (texWeather) gl.deleteTexture(texWeather);
+  texWeather = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texWeather);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, weatherObj.size, weatherObj.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, weatherObj.data);
+  uploadAcceleration();
+}
+
+function uploadAcceleration() {
+  const t0 = performance.now();
+  accelObj = buildAccelerationFields(weatherObj, state.coverage, WEATHER_WORLD_SIZE, SDF_MAX_WORLD);
+  const t1 = performance.now();
+
+  if (texMaxMip) gl.deleteTexture(texMaxMip);
+  texMaxMip = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texMaxMip);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, accelObj.mipLevels.length - 1);
+  accelObj.mipLevels.forEach((m, lod) => {
+    gl.texImage2D(gl.TEXTURE_2D, lod, gl.RGBA8, m.size, m.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, expandToRGBA(m.data));
+  });
+
+  if (texSDF) gl.deleteTexture(texSDF);
+  texSDF = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texSDF);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, accelObj.size, accelObj.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, expandToRGBA(accelObj.sdfData));
+
+  $("atlasStats").textContent =
+    `Atlas ${atlasObj.size}³: ${Math.round(atlasObj.bytes / 1024)} KiB (${atlasObj.buildMs} ms)\n` +
+    `Void: ${((1 - accelObj.activeFraction) * 100).toFixed(1)}% | Accel: ${(t1 - t0).toFixed(1)} ms | Bias: ${accelObj.safetyBias.toFixed(2)}u`;
+  state.resetHistory = 1;
+}
+
+function getActiveLightDir() {
+  const el = state.elev * Math.PI / 180, az = state.azim * Math.PI / 180;
+  if (Math.sin(el) > -0.02) return [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)];
+  const mEl = Math.max(-30, Math.min(62, -state.elev + 24)) * Math.PI / 180;
+  const mAz = az + 2.65;
+  return [Math.cos(mEl) * Math.sin(mAz), Math.sin(mEl), Math.cos(mEl) * Math.cos(mAz)];
+}
+
+function updateSunCache(timeVal = state.time) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fboSun);
+  gl.viewport(0, 0, 128, 128);
+  gl.useProgram(lightProg);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texWeather); gl.uniform1i(uLight.uWeather, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_3D, texAtlas); gl.uniform1i(uLight.uNoiseAtlas, 1);
+  gl.uniform1f(uLight.uTime, timeVal);
+  gl.uniform1f(uLight.uCoverage, state.coverage);
+  gl.uniform3fv(uLight.uLightDir, getActiveLightDir());
+  gl.uniform1f(uLight.uWeatherWorldSize, WEATHER_WORLD_SIZE);
+  gl.uniform1f(uLight.uWeatherActiveThresh, accelObj.activeThreshold);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+function resize() {
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(64, Math.floor(rect.width * state.scale));
+  const h = Math.max(64, Math.floor(rect.height * state.scale));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+    gl.viewport(0, 0, w, h);
+  }
+  ensureFBOs(canvas.width, canvas.height);
+}
+
+function renderCloudPass(targetFBO, w, h, override = null) {
+  const exp = EXPERIMENTS[override?.expIdx ?? state.expIdx];
+  if (exp.mode === 4) updateSunCache(override?.time ?? state.time);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, targetFBO);
+  gl.viewport(0, 0, w, h);
+  gl.useProgram(cloudProg);
+
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, texAtlas); gl.uniform1i(uCloud.uNoiseAtlas, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texWeather); gl.uniform1i(uCloud.uWeather, 1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texMaxMip); gl.uniform1i(uCloud.uWeatherMaxMip, 2);
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texSDF); gl.uniform1i(uCloud.uWeatherSDF, 3);
+  gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, texSun); gl.uniform1i(uCloud.uSunCache, 4);
+
+  gl.uniform2f(uCloud.uResolution, w, h);
+  gl.uniform1f(uCloud.uTime, override?.time ?? state.time);
+  gl.uniform1f(uCloud.uSeed, override?.seed ?? state.seed);
+  gl.uniform3fv(uCloud.uCameraPos, override?.camPos ?? state.camPos);
+  gl.uniform1f(uCloud.uYaw, override?.yaw ?? state.yaw);
+  gl.uniform1f(uCloud.uPitch, override?.pitch ?? state.pitch);
+  gl.uniform1f(uCloud.uSunElev, override?.elev ?? state.elev);
+  gl.uniform1f(uCloud.uSunAzim, override?.azim ?? state.azim);
+  gl.uniform1f(uCloud.uCoverage, override?.coverage ?? state.coverage);
+  gl.uniform1i(uCloud.uSteps, override?.steps ?? state.steps);
+  gl.uniform1i(uCloud.uMode, exp.mode);
+  gl.uniform1i(uCloud.uSubMode, override?.subMode ?? state.subMode);
+  gl.uniform1i(uCloud.uUseAtlas, override?.useAtlas ?? state.useAtlas);
+  gl.uniform1i(uCloud.uDiagnostic, override?.diag ?? state.diag);
+  gl.uniform1f(uCloud.uSplit, state.split);
+  gl.uniform1i(uCloud.uSplitEnable, override ? 0 : (state.splitEnable ? 1 : 0));
+  gl.uniform1i(uCloud.uLeftSubMode, state.leftSub);
+  gl.uniform1i(uCloud.uRightSubMode, state.rightSub);
+  gl.uniform1i(uCloud.uFrameIndex, state.frameIndex);
+
+  gl.uniform1i(uCloud.uLayerCumulus, state.layerCumulus);
+  gl.uniform1i(uCloud.uLayerAlto, state.layerAlto);
+  gl.uniform1i(uCloud.uLayerCirrus, state.layerCirrus);
+  gl.uniform1i(uCloud.uGroundEnable, state.groundEnable);
+  gl.uniform1i(uCloud.uPhysicalSky, state.physicalSky);
+  gl.uniform1i(uCloud.uGodRaysEnable, state.godRaysEnable);
+  gl.uniform1i(uCloud.uRainEnable, state.rainEnable);
+  gl.uniform1i(uCloud.uLightningEnable, state.lightningEnable);
+
+  gl.uniform1f(uCloud.uExposure, state.exposure);
+  gl.uniform1f(uCloud.uContrast, state.contrast);
+  gl.uniform1f(uCloud.uDensity, state.density);
+  gl.uniform1f(uCloud.uShadowDepth, state.shadowDepth);
+  gl.uniform1f(uCloud.uSilver, state.silver);
+  gl.uniform1f(uCloud.uErosion, state.erosion);
+  gl.uniform1f(uCloud.uCurl, state.curl);
+  gl.uniform1f(uCloud.uAnvil, state.anvil);
+  gl.uniform1f(uCloud.uGodRaysAmt, state.godRaysAmt);
+  gl.uniform1f(uCloud.uHorizonFade, state.horizonFade);
+
+  gl.uniform1f(uCloud.uWeatherWorldSize, WEATHER_WORLD_SIZE);
+  gl.uniform1f(uCloud.uSdfMaxWorld, SDF_MAX_WORLD);
+  gl.uniform1f(uCloud.uWeatherActiveThresh, accelObj.activeThreshold);
+  gl.uniform1f(uCloud.uCellWorld, accelObj.cellWorld);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+function drawFrame(override = null) {
+  resize();
+  const useReproj = !override && state.expIdx === 3 && state.subMode === 1 && state.diag === 0 && !state.splitEnable;
+  if (!useReproj) {
+    renderCloudPass(null, canvas.width, canvas.height, override);
+    if (!override) { state.prevYaw = state.yaw; state.prevPitch = state.pitch; }
+    return;
+  }
+
+  renderCloudPass(fboCur, canvas.width, canvas.height, null);
+  const srcHist = histIdx, dstHist = 1 - histIdx;
+  gl.useProgram(tempProg);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texCur); gl.uniform1i(uTemp.uCurrent, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texHist[srcHist]); gl.uniform1i(uTemp.uHistory, 1);
+  gl.uniform2f(uTemp.uResolution, canvas.width, canvas.height);
+  gl.uniform1f(uTemp.uBlend, state.temporalBlend);
+  gl.uniform1i(uTemp.uReset, state.resetHistory);
+  gl.uniform1f(uTemp.uYaw, state.yaw);
+  gl.uniform1f(uTemp.uPitch, state.pitch);
+  gl.uniform1f(uTemp.uPrevYaw, state.prevYaw);
+  gl.uniform1f(uTemp.uPrevPitch, state.prevPitch);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fboHist[dstHist]);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texHist[dstHist]); gl.uniform1i(uTemp.uCurrent, 0);
+  gl.uniform1i(uTemp.uReset, 1);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  histIdx = dstHist;
+  state.resetHistory = 0;
+  state.prevYaw = state.yaw;
+  state.prevPitch = state.pitch;
+}
+
+function measureStepScore(override = null, silent = false) {
+  const sw = 64, sh = 36;
+  if (!fboScore) { const rt = createRT(sw, sh); fboScore = rt.fbo; texScore = rt.tex; }
+  renderCloudPass(fboScore, sw, sh, { ...(override || {}), diag: 7 });
+  const buf = new Uint8Array(sw * sh * 4);
+  gl.readPixels(0, 0, sw, sh, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+
+  let sumR = 0, sumG = 0, sumB = 0, maxR = 0;
+  const maxSt = override?.steps ?? state.steps;
+  const count = sw * sh;
+  for (let i = 0; i < buf.length; i += 4) {
+    const r = buf[i] / 255;
+    sumR += r; sumG += buf[i + 1] / 255; sumB += buf[i + 2] / 255;
+    if (r > maxR) maxR = r;
+  }
+  const avgActive = +(sumR / count * maxSt).toFixed(1);
+  const peakActive = Math.round(maxR * maxSt);
+  const skipPct = +(sumG / count * 100).toFixed(1);
+  const avgDetail = +(sumB / count * maxSt).toFixed(1);
+  const savedPct = +Math.max(0, (1 - avgActive / Math.max(maxSt, 1)) * 100).toFixed(1);
+  const score = { maxSteps: maxSt, avgActiveSteps: avgActive, peakSteps: peakActive, skipPct, avgDetailFetches: avgDetail, savedVsBudgetPct: savedPct };
+  if (!override) {
+    lastStepScore = score;
+    if (!silent) {
+      $("metricsBox").textContent =
+        `Avg RM: ${avgActive} / ${maxSt} steps (${savedPct}% saved)\n` +
+        `Peak: ${peakActive}s | Void Skip: ${skipPct}% | Detail: ${avgDetail}/px`;
+    }
+  }
+  return score;
+}
+
+function readPixels() {
+  const buf = new Uint8Array(canvas.width * canvas.height * 4);
+  gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  return buf;
+}
+
+function imageError(a, b) {
+  let sumSq = 0, sumAbs = 0;
+  const n = (a.length / 4) * 3;
+  for (let i = 0; i < a.length; i += 4) {
+    for (let c = 0; c < 3; c++) {
+      const d = (a[i + c] - b[i + c]) / 255;
+      sumSq += d * d; sumAbs += Math.abs(d);
+    }
+  }
+  const mse = sumSq / n;
+  return {
+    rmse: +Math.sqrt(mse).toFixed(5),
+    mae: +(sumAbs / n).toFixed(5),
+    psnr: +(mse > 1e-12 ? 10 * Math.log10(1 / mse) : 99.9).toFixed(2)
+  };
+}
+
+function measureErrorVsRef() {
+  const exp = EXPERIMENTS[state.expIdx];
+  const refOverride = (exp.id === "EXP-03" || exp.id === "EXP-09")
+    ? { subMode: 0, steps: state.steps, diag: 0 }
+    : { subMode: 0, steps: 256, diag: 0 };
+  drawFrame(refOverride);
+  const ref = readPixels();
+  drawFrame({ subMode: state.subMode, steps: state.steps, diag: 0 });
+  const err = imageError(readPixels(), ref);
+  const refLbl = (exp.id === "EXP-03" || exp.id === "EXP-09") ? `Baseline @ ${state.steps}s` : `Ref @ 256s`;
+  $("metricsBox").textContent = `${exp.id} (${exp.subModes[state.subMode]?.label}) @ ${state.steps}s vs ${refLbl}\nRMSE: ${err.rmse} | MAE: ${err.mae} | PSNR: ${err.psnr} dB`;
+}
+
+function runMatrix() {
+  const results = [], fixedTime = state.time;
+  const configs = [
+    { expIdx: 0, steps: 64, ref: { expIdx: 0, subMode: 0, steps: 64 } },
+    { expIdx: 1, steps: 64, ref: { expIdx: 1, subMode: 0, steps: 64 } },
+    { expIdx: 2, steps: 16, ref: { expIdx: 2, subMode: 0, steps: 256 } },
+    { expIdx: 4, steps: 64, ref: { expIdx: 4, subMode: 0, steps: 64 } },
+    { expIdx: 5, steps: 64, ref: { expIdx: 5, subMode: 1, steps: 64 } }
+  ];
+  for (const cfg of configs) {
+    const exp = EXPERIMENTS[cfg.expIdx];
+    drawFrame({ ...cfg.ref, time: fixedTime, diag: 0 });
+    const refBuf = readPixels();
+    for (const sm of exp.subModes) {
+      drawFrame({ expIdx: cfg.expIdx, subMode: sm.id, steps: cfg.steps, time: fixedTime, diag: 0 });
+      gl.finish();
+      const t0 = performance.now();
+      for (let i = 0; i < 4; i++) drawFrame({ expIdx: cfg.expIdx, subMode: sm.id, steps: cfg.steps, time: fixedTime, diag: 0 });
+      gl.finish();
+      const cpuSyncMs = (performance.now() - t0) / 4;
+      const err = imageError(readPixels(), refBuf);
+      const stepStats = measureStepScore({ expIdx: cfg.expIdx, subMode: sm.id, steps: cfg.steps, time: fixedTime }, true);
+      results.push({ experiment: exp.id, variant: sm.label, steps: cfg.steps, cpuSyncMs: +cpuSyncMs.toFixed(2), ...stepStats, ...err });
+    }
+  }
+  lastBenchReport = {
+    studio: "EARTH SKY Studio v0.05 (Living Weather + 3D Flight)",
+    timestamp: new Date().toISOString(),
+    seed: state.seed, altKm: +state.camPos[1].toFixed(2), coverage: state.coverage, atlasSize: atlasObj.size,
+    resolution: `${canvas.width}x${canvas.height}`, gpuTimerSupported: !!timerExt, results
+  };
+  $("metricsBox").textContent = results.slice(0, 9).map((r) => `${r.experiment} ${r.steps}s | ${r.cpuSyncMs}ms | RM ${r.avgActiveSteps} | ${r.variant}`).join("\n");
+}
+
+function makePills(container, items, activeVal, onClick, extraCls = "") {
+  container.innerHTML = "";
+  for (const it of items) {
+    const b = document.createElement("button");
+    b.className = `pill ${extraCls} ${it.value === activeVal ? "active" : ""}`;
+    b.textContent = it.label;
+    b.onclick = () => onClick(it.value);
+    container.appendChild(b);
+  }
+}
+
+function syncUI() {
+  const exp = EXPERIMENTS[state.expIdx];
+  $("mathNote").textContent = exp.math;
+  makePills($("expPills"), EXPERIMENTS.map((e, i) => ({ value: i, label: e.short })), state.expIdx, (v) => {
+    state.expIdx = v;
+    const ex = EXPERIMENTS[v];
+    state.subMode = ex.subModes[Math.min(1, ex.subModes.length - 1)].id;
+    state.leftSub = ex.subModes[0].id;
+    state.rightSub = ex.subModes[Math.min(1, ex.subModes.length - 1)].id;
+    state.resetHistory = 1;
+    syncUI();
+  });
+  makePills($("subPills"), exp.subModes.map((s) => ({ value: s.id, label: s.label })), state.subMode, (v) => {
+    state.subMode = v; state.resetHistory = 1; syncUI();
+  }, "amber");
+  makePills($("leftPills"), exp.subModes.map((s) => ({ value: s.id, label: s.label })), state.leftSub, (v) => { state.leftSub = v; syncUI(); });
+  makePills($("rightPills"), exp.subModes.map((s) => ({ value: s.id, label: s.label })), state.rightSub, (v) => { state.rightSub = v; syncUI(); });
+  makePills($("stepsPills"), STEP_OPTIONS.map((s) => ({ value: s, label: String(s) })), state.steps, (v) => {
+    state.steps = v; state.resetHistory = 1; syncUI();
+  });
+  makePills($("fpsPills"), FPS_OPTIONS, state.fpsCap, (v) => { state.fpsCap = v; syncUI(); }, "amber");
+  makePills($("diagPills"), DIAG_OPTIONS.map((d) => ({ value: d.id, label: d.label })), state.diag, (v) => {
+    state.diag = v; syncUI();
+  }, "green");
+  makePills($("camPills"), Object.entries(CAMERAS).map(([k, v]) => ({ value: k, label: v.label })), state.camKey, (k) => {
+    const cam = CAMERAS[k];
+    state.camKey = k; state.camPos = [...cam.pos]; state.yaw = cam.yaw; state.pitch = cam.pitch;
+    state.resetHistory = 1; syncUI();
+  });
+  makePills($("presetPills"), LOOK_PRESETS.map((p) => ({ value: p.id, label: p.label })), null, (id) => {
+    const p = LOOK_PRESETS.find((x) => x.id === id);
+    state.elev = p.elev; state.azim = p.azim; state.coverage = p.cov;
+    state.density = p.density; state.shadowDepth = p.shadow; state.silver = p.silver;
+    state.erosion = p.erosion; state.curl = p.curl; state.anvil = p.anvil; state.godRaysAmt = p.rays;
+    state.exposure = p.exposure; state.contrast = p.contrast; state.horizonFade = p.haze;
+    state.layerCumulus = p.cumulus; state.layerAlto = p.alto; state.layerCirrus = p.cirrus;
+    state.godRaysEnable = p.godRays; state.rainEnable = p.rain; state.lightningEnable = p.lightning;
+    state.physicalSky = p.physSky; state.groundEnable = p.ground;
+    syncSliders(); syncUI(); uploadAcceleration();
+  });
+
+  $("btnSplit").classList.toggle("active", state.splitEnable);
+  $("btnSplit").textContent = state.splitEnable ? "On [B]" : "Off [B]";
+  $("splitControls").style.display = state.splitEnable ? "block" : "none";
+  $("btnCumulus").classList.toggle("active", state.layerCumulus === 1);
+  $("btnAlto").classList.toggle("active", state.layerAlto === 1);
+  $("btnCirrus").classList.toggle("active", state.layerCirrus === 1);
+  $("btnGodRays").classList.toggle("active", state.godRaysEnable === 1);
+  $("btnRain").classList.toggle("active", state.rainEnable === 1);
+  $("btnLightning").classList.toggle("active", state.lightningEnable === 1);
+  $("btnGround").classList.toggle("active", state.groundEnable === 1);
+  $("btnPhysSky").classList.toggle("active", state.physicalSky === 1);
+  $("btnTimelapse").classList.toggle("active", state.timelapse);
+  $("btnPause").classList.toggle("active", state.paused);
+  $("btnPause").textContent = state.paused ? "Resume [Space]" : "Pause [Space]";
+}
+
+function syncSliders() {
+  const bind = (id, valId, val, fmt) => { $(id).value = val; $(valId).textContent = fmt(val); };
+  bind("rngExp", "valExp", state.exposure, (v) => v.toFixed(2));
+  bind("rngCon", "valCon", state.contrast, (v) => v.toFixed(2));
+  bind("rngDen", "valDen", state.density, (v) => v.toFixed(2));
+  bind("rngShd", "valShd", state.shadowDepth, (v) => v.toFixed(2));
+  bind("rngSil", "valSil", state.silver, (v) => v.toFixed(2));
+  bind("rngEro", "valEro", state.erosion, (v) => v.toFixed(2));
+  bind("rngCurl", "valCurl", state.curl, (v) => v.toFixed(2));
+  bind("rngAnv", "valAnv", state.anvil, (v) => v.toFixed(2));
+  bind("rngRays", "valRays", state.godRaysAmt, (v) => v.toFixed(2));
+  bind("rngHaz", "valHaz", state.horizonFade, (v) => v.toFixed(2));
+  bind("rngElev", "valElev", state.elev, (v) => `${v.toFixed(0)}°`);
+  bind("rngAzim", "valAzim", state.azim, (v) => `${v.toFixed(0)}°`);
+  bind("rngCov", "valCov", state.coverage, (v) => v.toFixed(2));
+  bind("rngScale", "valScale", state.scale, (v) => `${v.toFixed(2)}×`);
+  bind("rngTemp", "valTemp", state.temporalBlend, (v) => v.toFixed(2));
+  state.resetHistory = 1;
+}
+
+function wireSlider(id, valId, key, fmt, onAfter = null) {
+  $(id).oninput = (e) => {
+    state[key] = +e.target.value;
+    $(valId).textContent = fmt(state[key]);
+    state.resetHistory = 1;
+    if (onAfter) onAfter();
+  };
+}
+
+function renderTechniques(q = "") {
+  const term = q.trim().toLowerCase();
+  const box = $("techList"); box.innerHTML = "";
+  const list = TECHNIQUES.filter((t) => !term || `${t.id} ${t.name} ${t.category} ${t.status} ${t.wave} ${t.summary}`.toLowerCase().includes(term));
+  for (const t of list) {
+    const d = document.createElement("div");
+    d.className = "tech-card";
+    d.innerHTML = `<div class="top"><span>${t.id} · ${t.name}</span><span style="color:var(--accent);font-size:10px;">${t.wave}</span></div>
+      <div class="meta">${t.category} · ${t.status} · ${t.compat} · ${t.exp}</div><p>${t.summary}</p>`;
+    box.appendChild(d);
+  }
+}
+
+function toggleEditor() {
+  state.editorOpen = !state.editorOpen;
+  $("layout").classList.toggle("editor-open", state.editorOpen);
+  $("btnToggleEditor").classList.toggle("primary", state.editorOpen);
+}
+
+// Init
+uploadAtlas(state.atlasSize, state.seed);
+uploadWeather(state.seed);
+initAuxPrograms();
+$("txtShader").value = DEFAULT_FRAG;
+applyCompile(DEFAULT_FRAG);
+syncUI();
+syncSliders();
+renderTechniques();
+
+wireSlider("rngExp", "valExp", "exposure", (v) => v.toFixed(2));
+wireSlider("rngCon", "valCon", "contrast", (v) => v.toFixed(2));
+wireSlider("rngDen", "valDen", "density", (v) => v.toFixed(2));
+wireSlider("rngShd", "valShd", "shadowDepth", (v) => v.toFixed(2));
+wireSlider("rngSil", "valSil", "silver", (v) => v.toFixed(2));
+wireSlider("rngEro", "valEro", "erosion", (v) => v.toFixed(2));
+wireSlider("rngCurl", "valCurl", "curl", (v) => v.toFixed(2));
+wireSlider("rngAnv", "valAnv", "anvil", (v) => v.toFixed(2));
+wireSlider("rngRays", "valRays", "godRaysAmt", (v) => v.toFixed(2));
+wireSlider("rngHaz", "valHaz", "horizonFade", (v) => v.toFixed(2));
+wireSlider("rngElev", "valElev", "elev", (v) => `${v.toFixed(0)}°`);
+wireSlider("rngAzim", "valAzim", "azim", (v) => `${v.toFixed(0)}°`);
+wireSlider("rngCov", "valCov", "coverage", (v) => v.toFixed(2), () => uploadAcceleration());
+wireSlider("rngScale", "valScale", "scale", (v) => `${v.toFixed(2)}×`);
+wireSlider("rngTemp", "valTemp", "temporalBlend", (v) => v.toFixed(2));
+
+$("btnSplit").onclick = () => { state.splitEnable = !state.splitEnable; state.resetHistory = 1; syncUI(); };
+$("btnCumulus").onclick = () => { state.layerCumulus = 1 - state.layerCumulus; state.resetHistory = 1; syncUI(); };
+$("btnAlto").onclick = () => { state.layerAlto = 1 - state.layerAlto; state.resetHistory = 1; syncUI(); };
+$("btnCirrus").onclick = () => { state.layerCirrus = 1 - state.layerCirrus; state.resetHistory = 1; syncUI(); };
+$("btnGodRays").onclick = () => { state.godRaysEnable = 1 - state.godRaysEnable; state.resetHistory = 1; syncUI(); };
+$("btnRain").onclick = () => { state.rainEnable = 1 - state.rainEnable; state.resetHistory = 1; syncUI(); };
+$("btnLightning").onclick = () => { state.lightningEnable = 1 - state.lightningEnable; state.resetHistory = 1; syncUI(); };
+$("btnGround").onclick = () => { state.groundEnable = 1 - state.groundEnable; state.resetHistory = 1; syncUI(); };
+$("btnPhysSky").onclick = () => { state.physicalSky = 1 - state.physicalSky; state.resetHistory = 1; syncUI(); };
+$("btnTimelapse").onclick = () => { state.timelapse = !state.timelapse; syncUI(); };
+$("btnPause").onclick = () => { state.paused = !state.paused; syncUI(); };
+$("btnRebuild").onclick = () => { state.seed = +$("inpSeed").value || 0; uploadAtlas(state.atlasSize, state.seed); uploadWeather(state.seed); };
+$("btnToggleEditor").onclick = toggleEditor;
+$("btnCompile").onclick = () => applyCompile($("txtShader").value);
+$("btnResetShader").onclick = () => { $("txtShader").value = DEFAULT_FRAG; applyCompile(DEFAULT_FRAG); };
+$("btnScore").onclick = () => measureStepScore(null, false);
+$("btnError").onclick = measureErrorVsRef;
+$("btnBenchmark").onclick = runMatrix;
+$("btnScreenshot").onclick = () => {
+  const a = document.createElement("a");
+  a.download = `EARTH_SKY_v0.05_${EXPERIMENTS[state.expIdx].id}_${state.steps}s.png`;
+  a.href = canvas.toDataURL("image/png"); a.click();
+};
+$("btnExportJson").onclick = () => {
+  const data = lastBenchReport || { studio: "EARTH SKY Studio v0.05", note: "Click Run Matrix first", state };
+  const a = document.createElement("a");
+  a.download = "EARTH_SKY_v0.05_report.json";
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  a.click();
+};
+$("tabShader").onclick = () => { $("tabShader").classList.add("active"); $("tabTech").classList.remove("active"); $("paneShader").style.display = "block"; $("paneTech").style.display = "none"; };
+$("tabTech").onclick = () => { $("tabTech").classList.add("active"); $("tabShader").classList.remove("active"); $("paneTech").style.display = "block"; $("paneShader").style.display = "none"; };
+$("inpTechSearch").oninput = (e) => renderTechniques(e.target.value);
+
+document.querySelectorAll("#srcPills button[data-src]").forEach((b) => {
+  b.onclick = () => {
+    state.useAtlas = +b.dataset.src; state.resetHistory = 1;
+    document.querySelectorAll("#srcPills button[data-src]").forEach((x) => x.classList.toggle("active", +x.dataset.src === state.useAtlas));
+  };
+});
+document.querySelectorAll("#srcPills button[data-sz]").forEach((b) => {
+  b.onclick = () => {
+    state.atlasSize = +b.dataset.sz;
+    uploadAtlas(state.atlasSize, state.seed); uploadAcceleration();
+    document.querySelectorAll("#srcPills button[data-sz]").forEach((x) => x.classList.toggle("active", +x.dataset.sz === state.atlasSize));
+  };
+});
+
+// Mouse-drag orbit/look + split divider
+let dragging = null, lastX = 0, lastY = 0;
+canvas.addEventListener("pointerdown", (e) => {
+  const r = canvas.getBoundingClientRect();
+  const nx = (e.clientX - r.left) / r.width;
+  if (state.splitEnable && Math.abs(nx - state.split) < 0.03) dragging = "split";
+  else { dragging = "orbit"; lastX = e.clientX; lastY = e.clientY; }
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointermove", (e) => {
+  const r = canvas.getBoundingClientRect();
+  const nx = (e.clientX - r.left) / r.width;
+  canvas.classList.toggle("split-hover", state.splitEnable && Math.abs(nx - state.split) < 0.03);
+  if (dragging === "split") state.split = Math.min(0.98, Math.max(0.02, nx));
+  else if (dragging === "orbit") {
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    state.yaw += dx * 0.005;
+    state.pitch = Math.max(-1.42, Math.min(1.42, state.pitch - dy * 0.005));
+  }
+});
+canvas.addEventListener("pointerup", () => { dragging = null; });
+
+// Keyboard shortcuts + WASD/QE 3D flight
+window.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") return;
+  const k = e.key.toLowerCase();
+  keys.add(k);
+  if (e.key >= "1" && e.key <= "6") { state.steps = STEP_OPTIONS[+e.key - 1]; state.resetHistory = 1; syncUI(); }
+  else if (e.key === " ") { e.preventDefault(); state.paused = !state.paused; syncUI(); }
+  else if (k === "t") { state.timelapse = !state.timelapse; syncUI(); }
+  else if (k === "b") { state.splitEnable = !state.splitEnable; state.resetHistory = 1; syncUI(); }
+  else if (k === "v") { state.diag = (state.diag + 1) % DIAG_OPTIONS.length; syncUI(); }
+  else if (k === "g") { toggleEditor(); }
+  else if (k === "r") { const cam = CAMERAS.ground; state.camKey = "ground"; state.camPos = [...cam.pos]; state.yaw = cam.yaw; state.pitch = cam.pitch; state.resetHistory = 1; syncUI(); }
+});
+window.addEventListener("keyup", (e) => { keys.delete(e.key.toLowerCase()); });
+
+function updateFlight(dt) {
+  const speed = (keys.has("shift") ? 6.5 : 2.2) * dt;
+  const fwd = [Math.sin(state.yaw) * Math.cos(state.pitch), Math.sin(state.pitch), Math.cos(state.yaw) * Math.cos(state.pitch)];
+  const right = [Math.cos(state.yaw), 0, -Math.sin(state.yaw)];
+  let moved = false;
+  if (keys.has("w")) { for (let i = 0; i < 3; i++) state.camPos[i] += fwd[i] * speed; moved = true; }
+  if (keys.has("s")) { for (let i = 0; i < 3; i++) state.camPos[i] -= fwd[i] * speed; moved = true; }
+  if (keys.has("d")) { for (let i = 0; i < 3; i++) state.camPos[i] += right[i] * speed; moved = true; }
+  if (keys.has("a")) { for (let i = 0; i < 3; i++) state.camPos[i] -= right[i] * speed; moved = true; }
+  if (keys.has("e")) { state.camPos[1] += speed; moved = true; }
+  if (keys.has("q")) { state.camPos[1] -= speed; moved = true; }
+  if (moved) {
+    state.camPos[1] = Math.max(0.05, Math.min(13.5, state.camPos[1]));
+    state.camKey = "";
+  }
+}
+
+// Main loop
+let pendingQuery = null, gpuMs = null, lastT = performance.now(), lastRenderT = 0, lastScoreT = 0, emaFps = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (state.fpsCap > 0 && now - lastRenderT < (1000 / state.fpsCap) - 1.0) return;
+  const dt = Math.min(0.1, (now - lastT) / 1000);
+  lastT = now;
+  const realDt = now - lastRenderT;
+  lastRenderT = now;
+  if (realDt > 0 && realDt < 2000) emaFps = emaFps ? emaFps * 0.88 + (1000 / realDt) * 0.12 : 1000 / realDt;
+
+  updateFlight(dt);
+  if (!state.paused) state.time += dt;
+  if (state.timelapse) {
+    state.elev = ((state.elev + 25 + dt * 5.0) % 105) - 25;
+    state.azim = ((state.azim + 180 + dt * 6.0) % 360) - 180;
+    $("rngElev").value = state.elev; $("valElev").textContent = `${state.elev.toFixed(0)}°`;
+    $("rngAzim").value = state.azim; $("valAzim").textContent = `${state.azim.toFixed(0)}°`;
+  }
+  state.frameIndex++;
+
+  if (timerExt && pendingQuery) {
+    const avail = gl.getQueryParameter(pendingQuery, gl.QUERY_RESULT_AVAILABLE);
+    const disjoint = gl.getParameter(timerExt.GPU_DISJOINT_EXT);
+    if (avail && !disjoint) {
+      gpuMs = gl.getQueryParameter(pendingQuery, gl.QUERY_RESULT) / 1e6;
+      gl.deleteQuery(pendingQuery); pendingQuery = null;
+    }
+  }
+  const c0 = performance.now();
+  let q = null;
+  if (timerExt && !pendingQuery) { q = gl.createQuery(); gl.beginQuery(timerExt.TIME_ELAPSED_EXT, q); }
+  drawFrame();
+  if (q) { gl.endQuery(timerExt.TIME_ELAPSED_EXT); pendingQuery = q; }
+  const cpuMs = performance.now() - c0;
+
+  if (now - lastScoreT > 1200) { lastScoreT = now; measureStepScore(null, true); }
+
+  const capStr = state.fpsCap > 0 ? `cap ${state.fpsCap}` : "unlim";
+  const rmStr = lastStepScore ? ` | Avg RM: ${lastStepScore.avgActiveSteps}/${lastStepScore.maxSteps} (${lastStepScore.savedVsBudgetPct}% saved)` : "";
+  const phaseStr = state.elev > 4 ? "Day" : (state.elev > -10 ? "Twilight" : "Night");
+  $("hud").textContent =
+    `${EXPERIMENTS[state.expIdx].id} | Alt ${state.camPos[1].toFixed(2)} km | ${phaseStr} (${state.elev.toFixed(0)}°) | ${canvas.width}×${canvas.height} | ${state.steps}s | ${emaFps.toFixed(0)} FPS (${capStr})\n` +
+    `GPU: ${gpuMs != null ? gpuMs.toFixed(2) + " ms" : "n/a"} | CPU: ${cpuMs.toFixed(2)} ms | seed: ${state.seed}${rmStr}`;
+}
+requestAnimationFrame(frame);
+
+</script>
+</body>
+</html>

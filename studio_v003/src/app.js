@@ -1,0 +1,584 @@
+import { TECHNIQUES } from "./techniques_data.js";
+import {
+  WEATHER_WORLD_SIZE, SDF_MAX_WORLD,
+  buildNoiseAtlas3D, buildWeatherField2D, buildAccelerationFields, expandToRGBA
+} from "./noise_atlas.js";
+import { VERTEX_SHADER, COMMON_GLSL, CLOUD_FRAG_BODY, TEMPORAL_FRAG, EXPERIMENTS, LOOK_PRESETS } from "./shaders.js";
+
+const DEFAULT_FRAG = `#version 300 es\n${COMMON_GLSL}\n${CLOUD_FRAG_BODY}`;
+const STEP_OPTIONS = [8, 16, 32, 64, 128, 256];
+const DIAG_OPTIONS = [
+  { id: 0, label: "Beauty" },
+  { id: 1, label: "Steps" },
+  { id: 2, label: "Skips" },
+  { id: 3, label: "Detail" },
+  { id: 4, label: "T" },
+  { id: 5, label: "Map+SDF" },
+  { id: 6, label: "Jitter" }
+];
+const CAMERAS = {
+  cumulus:  { label: "Cumulus",  pos: [0, 0.7, 0],  yaw: 0.22,  pitch: 0.26 },
+  corridor: { label: "Corridor", pos: [-4, 0.8, 0], yaw: 0.42,  pitch: 0.20 },
+  horizon:  { label: "Horizon",  pos: [0, 0.5, 0],  yaw: 0.15,  pitch: 0.08 },
+  silver:   { label: "Sun",      pos: [0, 0.8, 0],  yaw: 0.50,  pitch: 0.30 },
+  zenith:   { label: "Zenith",   pos: [0, 0.7, 0],  yaw: 0.10,  pitch: 0.92 }
+};
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("glCanvas");
+const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true });
+if (!gl) { $("hud").textContent = "WebGL2 is required but unavailable."; throw new Error("No WebGL2"); }
+const timerExt = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+$("gpuBadge").textContent = timerExt ? "GPU Timer ✓" : "CPU Timer";
+
+let cloudProg = null, uCloud = {};
+let tempProg = null, uTemp = {};
+let texAtlas = null, texWeather = null, texMaxMip = null, texSDF = null;
+let weatherObj = null, accelObj = null, atlasObj = null;
+let fboCur = null, texCur = null, fboHist = [null, null], texHist = [null, null], histIdx = 0;
+let fboW = 0, fboH = 0;
+let lastBenchReport = null;
+
+const state = {
+  expIdx: 0, subMode: 1, leftSub: 0, rightSub: 1, split: 0.5, splitEnable: false,
+  useAtlas: 1, atlasSize: 64, steps: 64, scale: 1.0, diag: 0,
+  camKey: "cumulus", yaw: 0.22, pitch: 0.26, camPos: [0, 0.7, 0],
+  seed: 42, elev: 26, azim: 30, coverage: 0.50,
+  exposure: 1.05, contrast: 1.12, density: 1.55, shadowDepth: 1.25, silver: 0.45, erosion: 0.25, horizonFade: 0.20,
+  physicalSky: 1, groundEnable: 1, temporalBlend: 0.16,
+  paused: false, time: 0.0, frameIndex: 0, resetHistory: 1, editorOpen: false
+};
+
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(s); gl.deleteShader(s); throw new Error(log || "Compile error");
+  }
+  return s;
+}
+
+function linkProgram(vsSrc, fsSrc, uniformNames) {
+  const vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+  const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+  const p = gl.createProgram();
+  gl.attachShader(p, vs); gl.attachShader(p, fs); gl.linkProgram(p);
+  gl.deleteShader(vs); gl.deleteShader(fs);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error(log || "Link error");
+  }
+  const map = {};
+  for (const n of uniformNames) map[n] = gl.getUniformLocation(p, n);
+  return { program: p, uniforms: map };
+}
+
+function applyCompile(src) {
+  try {
+    const res = linkProgram(VERTEX_SHADER, src, [
+      "uResolution","uTime","uSeed","uCameraPos","uYaw","uPitch","uSunElev","uSunAzim","uCoverage",
+      "uSteps","uMode","uSubMode","uUseAtlas","uDiagnostic","uSplit","uSplitEnable","uLeftSubMode",
+      "uRightSubMode","uFrameIndex","uGroundEnable","uPhysicalSky","uExposure","uContrast","uDensity",
+      "uShadowDepth","uSilver","uErosion","uHorizonFade","uWeatherWorldSize","uSdfMaxWorld",
+      "uWeatherActiveThresh","uCellWorld","uNoiseAtlas","uWeather","uWeatherMaxMip","uWeatherSDF"
+    ]);
+    if (cloudProg) gl.deleteProgram(cloudProg);
+    cloudProg = res.program; uCloud = res.uniforms;
+    state.resetHistory = 1;
+    $("shaderError").style.display = "none";
+    $("shaderStatus").style.display = "block";
+    $("shaderStatus").textContent = "Compiled cleanly.";
+  } catch (e) {
+    $("shaderStatus").style.display = "none";
+    $("shaderError").style.display = "block";
+    $("shaderError").textContent = e.message;
+  }
+}
+
+function initTemporalProg() {
+  const res = linkProgram(VERTEX_SHADER, TEMPORAL_FRAG, ["uCurrent", "uHistory", "uBlend", "uReset"]);
+  tempProg = res.program; uTemp = res.uniforms;
+}
+
+function createRT(w, h) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { fbo, tex };
+}
+
+function ensureFBOs(w, h) {
+  if (fboW === w && fboH === h) return;
+  if (fboCur) gl.deleteFramebuffer(fboCur);
+  if (texCur) gl.deleteTexture(texCur);
+  for (let i = 0; i < 2; i++) {
+    if (fboHist[i]) gl.deleteFramebuffer(fboHist[i]);
+    if (texHist[i]) gl.deleteTexture(texHist[i]);
+  }
+  const c = createRT(w, h), h0 = createRT(w, h), h1 = createRT(w, h);
+  fboCur = c.fbo; texCur = c.tex;
+  fboHist = [h0.fbo, h1.fbo]; texHist = [h0.tex, h1.tex];
+  fboW = w; fboH = h; state.resetHistory = 1;
+}
+
+function uploadAtlas(size, seed) {
+  atlasObj = buildNoiseAtlas3D(size, seed);
+  if (texAtlas) gl.deleteTexture(texAtlas);
+  texAtlas = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_3D, texAtlas);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.REPEAT);
+  gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, size, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, atlasObj.data);
+  state.resetHistory = 1;
+}
+
+function uploadWeather(seed) {
+  weatherObj = buildWeatherField2D(128, seed);
+  if (texWeather) gl.deleteTexture(texWeather);
+  texWeather = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texWeather);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, weatherObj.size, weatherObj.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, weatherObj.data);
+  uploadAcceleration();
+}
+
+function uploadAcceleration() {
+  const t0 = performance.now();
+  accelObj = buildAccelerationFields(weatherObj, state.coverage, WEATHER_WORLD_SIZE, SDF_MAX_WORLD);
+  const t1 = performance.now();
+
+  if (texMaxMip) gl.deleteTexture(texMaxMip);
+  texMaxMip = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texMaxMip);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, accelObj.mipLevels.length - 1);
+  accelObj.mipLevels.forEach((m, lod) => {
+    gl.texImage2D(gl.TEXTURE_2D, lod, gl.RGBA8, m.size, m.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, expandToRGBA(m.data));
+  });
+
+  if (texSDF) gl.deleteTexture(texSDF);
+  texSDF = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texSDF);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, accelObj.size, accelObj.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, expandToRGBA(accelObj.sdfData));
+
+  $("atlasStats").textContent =
+    `Atlas ${atlasObj.size}³: ${Math.round(atlasObj.bytes / 1024)} KiB (${atlasObj.buildMs} ms)\n` +
+    `Void: ${((1 - accelObj.activeFraction) * 100).toFixed(1)}% | Accel: ${(t1 - t0).toFixed(1)} ms | Bias: ${accelObj.safetyBias.toFixed(2)}u`;
+  state.resetHistory = 1;
+}
+
+function resize() {
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(64, Math.floor(rect.width * state.scale));
+  const h = Math.max(64, Math.floor(rect.height * state.scale));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+    gl.viewport(0, 0, w, h);
+  }
+  ensureFBOs(canvas.width, canvas.height);
+}
+
+function renderCloudPass(targetFBO, override = null) {
+  const exp = EXPERIMENTS[override?.expIdx ?? state.expIdx];
+  gl.bindFramebuffer(gl.FRAMEBUFFER, targetFBO);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.useProgram(cloudProg);
+
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, texAtlas); gl.uniform1i(uCloud.uNoiseAtlas, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texWeather); gl.uniform1i(uCloud.uWeather, 1);
+  gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, texMaxMip); gl.uniform1i(uCloud.uWeatherMaxMip, 2);
+  gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texSDF); gl.uniform1i(uCloud.uWeatherSDF, 3);
+
+  gl.uniform2f(uCloud.uResolution, canvas.width, canvas.height);
+  gl.uniform1f(uCloud.uTime, override?.time ?? state.time);
+  gl.uniform1f(uCloud.uSeed, override?.seed ?? state.seed);
+  gl.uniform3fv(uCloud.uCameraPos, override?.camPos ?? state.camPos);
+  gl.uniform1f(uCloud.uYaw, override?.yaw ?? state.yaw);
+  gl.uniform1f(uCloud.uPitch, override?.pitch ?? state.pitch);
+  gl.uniform1f(uCloud.uSunElev, override?.elev ?? state.elev);
+  gl.uniform1f(uCloud.uSunAzim, override?.azim ?? state.azim);
+  gl.uniform1f(uCloud.uCoverage, override?.coverage ?? state.coverage);
+  gl.uniform1i(uCloud.uSteps, override?.steps ?? state.steps);
+  gl.uniform1i(uCloud.uMode, exp.mode);
+  gl.uniform1i(uCloud.uSubMode, override?.subMode ?? state.subMode);
+  gl.uniform1i(uCloud.uUseAtlas, override?.useAtlas ?? state.useAtlas);
+  gl.uniform1i(uCloud.uDiagnostic, override?.diag ?? state.diag);
+  gl.uniform1f(uCloud.uSplit, state.split);
+  gl.uniform1i(uCloud.uSplitEnable, override ? 0 : (state.splitEnable ? 1 : 0));
+  gl.uniform1i(uCloud.uLeftSubMode, state.leftSub);
+  gl.uniform1i(uCloud.uRightSubMode, state.rightSub);
+  gl.uniform1i(uCloud.uFrameIndex, state.frameIndex);
+  gl.uniform1i(uCloud.uGroundEnable, state.groundEnable);
+  gl.uniform1i(uCloud.uPhysicalSky, state.physicalSky);
+
+  gl.uniform1f(uCloud.uExposure, state.exposure);
+  gl.uniform1f(uCloud.uContrast, state.contrast);
+  gl.uniform1f(uCloud.uDensity, state.density);
+  gl.uniform1f(uCloud.uShadowDepth, state.shadowDepth);
+  gl.uniform1f(uCloud.uSilver, state.silver);
+  gl.uniform1f(uCloud.uErosion, state.erosion);
+  gl.uniform1f(uCloud.uHorizonFade, state.horizonFade);
+
+  gl.uniform1f(uCloud.uWeatherWorldSize, WEATHER_WORLD_SIZE);
+  gl.uniform1f(uCloud.uSdfMaxWorld, SDF_MAX_WORLD);
+  gl.uniform1f(uCloud.uWeatherActiveThresh, accelObj.activeThreshold);
+  gl.uniform1f(uCloud.uCellWorld, accelObj.cellWorld);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+function drawFrame(override = null) {
+  resize();
+  const useTemporal = !override && state.expIdx === 3 && state.subMode === 1 && state.diag === 0 && !state.splitEnable;
+  if (!useTemporal) {
+    renderCloudPass(null, override);
+    return;
+  }
+  // EXP-07 real ping-pong EMA accumulation
+  renderCloudPass(fboCur, null);
+  const srcHist = histIdx;
+  const dstHist = 1 - histIdx;
+  gl.useProgram(tempProg);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texCur); gl.uniform1i(uTemp.uCurrent, 0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, texHist[srcHist]); gl.uniform1i(uTemp.uHistory, 1);
+  gl.uniform1f(uTemp.uBlend, state.temporalBlend);
+  gl.uniform1i(uTemp.uReset, state.resetHistory);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fboHist[dstHist]);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texHist[dstHist]); gl.uniform1i(uTemp.uCurrent, 0);
+  gl.uniform1i(uTemp.uReset, 1);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  histIdx = dstHist;
+  state.resetHistory = 0;
+}
+
+function readPixels() {
+  const buf = new Uint8Array(canvas.width * canvas.height * 4);
+  gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  return buf;
+}
+
+function imageError(a, b) {
+  let sumSq = 0, sumAbs = 0;
+  const n = (a.length / 4) * 3;
+  for (let i = 0; i < a.length; i += 4) {
+    for (let c = 0; c < 3; c++) {
+      const d = (a[i + c] - b[i + c]) / 255;
+      sumSq += d * d; sumAbs += Math.abs(d);
+    }
+  }
+  const mse = sumSq / n;
+  return {
+    rmse: +Math.sqrt(mse).toFixed(5),
+    mae: +(sumAbs / n).toFixed(5),
+    psnr: +(mse > 1e-12 ? 10 * Math.log10(1 / mse) : 99.9).toFixed(2)
+  };
+}
+
+function measureErrorVsRef() {
+  const exp = EXPERIMENTS[state.expIdx];
+  const refOverride = exp.id === "EXP-03"
+    ? { subMode: 0, steps: state.steps, diag: 0 }
+    : { subMode: 0, steps: 256, diag: 0 };
+  drawFrame(refOverride);
+  const ref = readPixels();
+  drawFrame({ subMode: state.subMode, steps: state.steps, diag: 0 });
+  const err = imageError(readPixels(), ref);
+  const refLbl = exp.id === "EXP-03" ? `Full @ ${state.steps}s` : `Ref @ 256s`;
+  $("metricsBox").textContent = `${exp.id} (${exp.subModes[state.subMode]?.label}) @ ${state.steps}s vs ${refLbl}\nRMSE: ${err.rmse} | MAE: ${err.mae} | PSNR: ${err.psnr} dB`;
+}
+
+function runMatrix() {
+  const results = [], fixedTime = state.time;
+  const configs = [
+    { expIdx: 0, steps: 64, ref: { expIdx: 0, subMode: 0, steps: 64 } },
+    { expIdx: 1, steps: 64, ref: { expIdx: 1, subMode: 0, steps: 64 } },
+    { expIdx: 2, steps: 16, ref: { expIdx: 2, subMode: 0, steps: 256 } },
+    { expIdx: 4, steps: 64, ref: { expIdx: 4, subMode: 1, steps: 64 } }
+  ];
+  for (const cfg of configs) {
+    const exp = EXPERIMENTS[cfg.expIdx];
+    drawFrame({ ...cfg.ref, time: fixedTime, diag: 0 });
+    const refBuf = readPixels();
+    for (const sm of exp.subModes) {
+      drawFrame({ expIdx: cfg.expIdx, subMode: sm.id, steps: cfg.steps, time: fixedTime, diag: 0 });
+      gl.finish();
+      const t0 = performance.now();
+      for (let i = 0; i < 4; i++) drawFrame({ expIdx: cfg.expIdx, subMode: sm.id, steps: cfg.steps, time: fixedTime, diag: 0 });
+      gl.finish();
+      const cpuSyncMs = (performance.now() - t0) / 4;
+      const err = imageError(readPixels(), refBuf);
+      results.push({ experiment: exp.id, variant: sm.label, steps: cfg.steps, cpuSyncMs: +cpuSyncMs.toFixed(2), ...err });
+    }
+  }
+  lastBenchReport = {
+    studio: "EARTH SKY Studio v0.03 (Wave 3)",
+    timestamp: new Date().toISOString(),
+    seed: state.seed, coverage: state.coverage, atlasSize: atlasObj.size,
+    resolution: `${canvas.width}x${canvas.height}`, gpuTimerSupported: !!timerExt, results
+  };
+  $("metricsBox").textContent = results.slice(0, 9).map((r) => `${r.experiment} ${r.steps}s | ${r.cpuSyncMs}ms | RMSE ${r.rmse} | ${r.variant}`).join("\n");
+}
+
+// ---- Pill Builders (Zero Dropdowns!) ----
+function makePills(container, items, activeVal, onClick, extraCls = "") {
+  container.innerHTML = "";
+  for (const it of items) {
+    const b = document.createElement("button");
+    b.className = `pill ${extraCls} ${it.value === activeVal ? "active" : ""}`;
+    b.textContent = it.label;
+    b.onclick = () => onClick(it.value);
+    container.appendChild(b);
+  }
+}
+
+function syncUI() {
+  const exp = EXPERIMENTS[state.expIdx];
+  $("mathNote").textContent = exp.math;
+  makePills($("expPills"), EXPERIMENTS.map((e, i) => ({ value: i, label: e.short })), state.expIdx, (v) => {
+    state.expIdx = v;
+    const ex = EXPERIMENTS[v];
+    state.subMode = ex.subModes[Math.min(1, ex.subModes.length - 1)].id;
+    state.leftSub = ex.subModes[0].id;
+    state.rightSub = ex.subModes[Math.min(1, ex.subModes.length - 1)].id;
+    state.resetHistory = 1;
+    syncUI();
+  });
+  makePills($("subPills"), exp.subModes.map((s) => ({ value: s.id, label: s.label })), state.subMode, (v) => {
+    state.subMode = v; state.resetHistory = 1; syncUI();
+  }, "amber");
+  makePills($("leftPills"), exp.subModes.map((s) => ({ value: s.id, label: s.label })), state.leftSub, (v) => { state.leftSub = v; syncUI(); });
+  makePills($("rightPills"), exp.subModes.map((s) => ({ value: s.id, label: s.label })), state.rightSub, (v) => { state.rightSub = v; syncUI(); });
+  makePills($("stepsPills"), STEP_OPTIONS.map((s) => ({ value: s, label: String(s) })), state.steps, (v) => {
+    state.steps = v; state.resetHistory = 1; syncUI();
+  });
+  makePills($("diagPills"), DIAG_OPTIONS.map((d) => ({ value: d.id, label: d.label })), state.diag, (v) => {
+    state.diag = v; syncUI();
+  }, "green");
+  makePills($("camPills"), Object.entries(CAMERAS).map(([k, v]) => ({ value: k, label: v.label })), state.camKey, (k) => {
+    const cam = CAMERAS[k];
+    state.camKey = k; state.camPos = [...cam.pos]; state.yaw = cam.yaw; state.pitch = cam.pitch;
+    state.resetHistory = 1; syncUI();
+  });
+  makePills($("presetPills"), LOOK_PRESETS.map((p) => ({ value: p.id, label: p.label })), null, (id) => {
+    const p = LOOK_PRESETS.find((x) => x.id === id);
+    state.elev = p.elev; state.azim = p.azim; state.coverage = p.cov;
+    state.density = p.density; state.shadowDepth = p.shadow; state.silver = p.silver;
+    state.erosion = p.erosion; state.exposure = p.exposure; state.contrast = p.contrast;
+    state.horizonFade = p.haze; state.physicalSky = p.physSky; state.groundEnable = p.ground;
+    syncSliders(); uploadAcceleration();
+  });
+  $("btnSplit").classList.toggle("active", state.splitEnable);
+  $("btnSplit").textContent = state.splitEnable ? "On [S]" : "Off [S]";
+  $("splitControls").style.display = state.splitEnable ? "block" : "none";
+  $("btnGround").classList.toggle("active", state.groundEnable === 1);
+  $("btnPhysSky").classList.toggle("active", state.physicalSky === 1);
+  $("btnPause").classList.toggle("active", state.paused);
+  $("btnPause").textContent = state.paused ? "Resume" : "Pause";
+}
+
+function syncSliders() {
+  const bind = (id, valId, val, fmt) => { $(id).value = val; $(valId).textContent = fmt(val); };
+  bind("rngExp", "valExp", state.exposure, (v) => v.toFixed(2));
+  bind("rngCon", "valCon", state.contrast, (v) => v.toFixed(2));
+  bind("rngDen", "valDen", state.density, (v) => v.toFixed(2));
+  bind("rngShd", "valShd", state.shadowDepth, (v) => v.toFixed(2));
+  bind("rngSil", "valSil", state.silver, (v) => v.toFixed(2));
+  bind("rngEro", "valEro", state.erosion, (v) => v.toFixed(2));
+  bind("rngHaz", "valHaz", state.horizonFade, (v) => v.toFixed(2));
+  bind("rngElev", "valElev", state.elev, (v) => `${v}°`);
+  bind("rngAzim", "valAzim", state.azim, (v) => `${v}°`);
+  bind("rngCov", "valCov", state.coverage, (v) => v.toFixed(2));
+  bind("rngScale", "valScale", state.scale, (v) => `${v.toFixed(2)}×`);
+  bind("rngTemp", "valTemp", state.temporalBlend, (v) => v.toFixed(2));
+  state.resetHistory = 1;
+}
+
+function wireSlider(id, valId, key, fmt, onAfter = null) {
+  $(id).oninput = (e) => {
+    state[key] = +e.target.value;
+    $(valId).textContent = fmt(state[key]);
+    state.resetHistory = 1;
+    if (onAfter) onAfter();
+  };
+}
+
+function renderTechniques(q = "") {
+  const term = q.trim().toLowerCase();
+  const box = $("techList"); box.innerHTML = "";
+  const list = TECHNIQUES.filter((t) => !term || `${t.id} ${t.name} ${t.category} ${t.status} ${t.wave} ${t.summary}`.toLowerCase().includes(term));
+  for (const t of list) {
+    const d = document.createElement("div");
+    d.className = "tech-card";
+    d.innerHTML = `<div class="top"><span>${t.id} · ${t.name}</span><span style="color:var(--accent);font-size:10px;">${t.wave}</span></div>
+      <div class="meta">${t.category} · ${t.status} · ${t.compat} · ${t.exp}</div><p>${t.summary}</p>`;
+    box.appendChild(d);
+  }
+}
+
+function toggleEditor() {
+  state.editorOpen = !state.editorOpen;
+  $("layout").classList.toggle("editor-open", state.editorOpen);
+  $("btnToggleEditor").classList.toggle("primary", state.editorOpen);
+}
+
+// Init
+uploadAtlas(state.atlasSize, state.seed);
+uploadWeather(state.seed);
+initTemporalProg();
+$("txtShader").value = DEFAULT_FRAG;
+applyCompile(DEFAULT_FRAG);
+syncUI();
+syncSliders();
+renderTechniques();
+
+// Wire sliders & buttons
+wireSlider("rngExp", "valExp", "exposure", (v) => v.toFixed(2));
+wireSlider("rngCon", "valCon", "contrast", (v) => v.toFixed(2));
+wireSlider("rngDen", "valDen", "density", (v) => v.toFixed(2));
+wireSlider("rngShd", "valShd", "shadowDepth", (v) => v.toFixed(2));
+wireSlider("rngSil", "valSil", "silver", (v) => v.toFixed(2));
+wireSlider("rngEro", "valEro", "erosion", (v) => v.toFixed(2));
+wireSlider("rngHaz", "valHaz", "horizonFade", (v) => v.toFixed(2));
+wireSlider("rngElev", "valElev", "elev", (v) => `${v}°`);
+wireSlider("rngAzim", "valAzim", "azim", (v) => `${v}°`);
+wireSlider("rngCov", "valCov", "coverage", (v) => v.toFixed(2), () => uploadAcceleration());
+wireSlider("rngScale", "valScale", "scale", (v) => `${v.toFixed(2)}×`);
+wireSlider("rngTemp", "valTemp", "temporalBlend", (v) => v.toFixed(2));
+
+$("btnSplit").onclick = () => { state.splitEnable = !state.splitEnable; state.resetHistory = 1; syncUI(); };
+$("btnGround").onclick = () => { state.groundEnable = 1 - state.groundEnable; state.resetHistory = 1; syncUI(); };
+$("btnPhysSky").onclick = () => { state.physicalSky = 1 - state.physicalSky; state.resetHistory = 1; syncUI(); };
+$("btnPause").onclick = () => { state.paused = !state.paused; syncUI(); };
+$("btnRebuild").onclick = () => { state.seed = +$("inpSeed").value || 0; uploadAtlas(state.atlasSize, state.seed); uploadWeather(state.seed); };
+$("btnToggleEditor").onclick = toggleEditor;
+$("btnCompile").onclick = () => applyCompile($("txtShader").value);
+$("btnResetShader").onclick = () => { $("txtShader").value = DEFAULT_FRAG; applyCompile(DEFAULT_FRAG); };
+$("btnError").onclick = measureErrorVsRef;
+$("btnBenchmark").onclick = runMatrix;
+$("btnScreenshot").onclick = () => {
+  const a = document.createElement("a");
+  a.download = `EARTH_SKY_v0.03_${EXPERIMENTS[state.expIdx].id}_${state.steps}s.png`;
+  a.href = canvas.toDataURL("image/png"); a.click();
+};
+$("btnExportJson").onclick = () => {
+  const data = lastBenchReport || { studio: "EARTH SKY Studio v0.03", note: "Click Run Matrix first", state };
+  const a = document.createElement("a");
+  a.download = "EARTH_SKY_v0.03_report.json";
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  a.click();
+};
+$("tabShader").onclick = () => { $("tabShader").classList.add("active"); $("tabTech").classList.remove("active"); $("paneShader").style.display = "block"; $("paneTech").style.display = "none"; };
+$("tabTech").onclick = () => { $("tabTech").classList.add("active"); $("tabShader").classList.remove("active"); $("paneTech").style.display = "block"; $("paneShader").style.display = "none"; };
+$("inpTechSearch").oninput = (e) => renderTechniques(e.target.value);
+
+document.querySelectorAll("#srcPills button[data-src]").forEach((b) => {
+  b.onclick = () => {
+    state.useAtlas = +b.dataset.src; state.resetHistory = 1;
+    document.querySelectorAll("#srcPills button[data-src]").forEach((x) => x.classList.toggle("active", +x.dataset.src === state.useAtlas));
+  };
+});
+document.querySelectorAll("#srcPills button[data-sz]").forEach((b) => {
+  b.onclick = () => {
+    state.atlasSize = +b.dataset.sz;
+    uploadAtlas(state.atlasSize, state.seed); uploadAcceleration();
+    document.querySelectorAll("#srcPills button[data-sz]").forEach((x) => x.classList.toggle("active", +x.dataset.sz === state.atlasSize));
+  };
+});
+
+// Mouse-drag orbit/look + smart split-divider drag
+let dragging = null, lastX = 0, lastY = 0;
+canvas.addEventListener("pointerdown", (e) => {
+  const r = canvas.getBoundingClientRect();
+  const nx = (e.clientX - r.left) / r.width;
+  if (state.splitEnable && Math.abs(nx - state.split) < 0.03) {
+    dragging = "split";
+  } else {
+    dragging = "orbit"; lastX = e.clientX; lastY = e.clientY;
+  }
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointermove", (e) => {
+  const r = canvas.getBoundingClientRect();
+  const nx = (e.clientX - r.left) / r.width;
+  canvas.classList.toggle("split-hover", state.splitEnable && Math.abs(nx - state.split) < 0.03);
+  if (dragging === "split") {
+    state.split = Math.min(0.98, Math.max(0.02, nx));
+  } else if (dragging === "orbit") {
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    state.yaw += dx * 0.005;
+    state.pitch = Math.max(-0.22, Math.min(1.42, state.pitch - dy * 0.005));
+    state.resetHistory = 1;
+  }
+});
+canvas.addEventListener("pointerup", () => { dragging = null; });
+
+// Keyboard shortcuts
+window.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") return;
+  if (e.key >= "1" && e.key <= "6") { state.steps = STEP_OPTIONS[+e.key - 1]; state.resetHistory = 1; syncUI(); }
+  else if (e.key === " ") { e.preventDefault(); state.paused = !state.paused; syncUI(); }
+  else if (e.key.toLowerCase() === "s") { state.splitEnable = !state.splitEnable; state.resetHistory = 1; syncUI(); }
+  else if (e.key.toLowerCase() === "v") { state.diag = (state.diag + 1) % DIAG_OPTIONS.length; syncUI(); }
+  else if (e.key.toLowerCase() === "e") { toggleEditor(); }
+  else if (e.key.toLowerCase() === "r") { const cam = CAMERAS.cumulus; state.camKey = "cumulus"; state.yaw = cam.yaw; state.pitch = cam.pitch; state.resetHistory = 1; syncUI(); }
+});
+
+// Main loop
+let pendingQuery = null, gpuMs = null, lastT = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+  if (!state.paused) state.time += dt;
+  state.frameIndex++;
+
+  if (timerExt && pendingQuery) {
+    const avail = gl.getQueryParameter(pendingQuery, gl.QUERY_RESULT_AVAILABLE);
+    const disjoint = gl.getParameter(timerExt.GPU_DISJOINT_EXT);
+    if (avail && !disjoint) {
+      gpuMs = gl.getQueryParameter(pendingQuery, gl.QUERY_RESULT) / 1e6;
+      gl.deleteQuery(pendingQuery); pendingQuery = null;
+    }
+  }
+  const c0 = performance.now();
+  let q = null;
+  if (timerExt && !pendingQuery) { q = gl.createQuery(); gl.beginQuery(timerExt.TIME_ELAPSED_EXT, q); }
+  drawFrame();
+  if (q) { gl.endQuery(timerExt.TIME_ELAPSED_EXT); pendingQuery = q; }
+  const cpuMs = performance.now() - c0;
+
+  $("hud").textContent =
+    `${EXPERIMENTS[state.expIdx].id} | ${state.useAtlas ? "Atlas " + atlasObj.size + "³" : "fbm4"} | ${canvas.width}×${canvas.height} | ${state.steps}s\n` +
+    `GPU: ${gpuMs != null ? gpuMs.toFixed(2) + " ms" : "n/a"} | CPU: ${cpuMs.toFixed(2)} ms | seed: ${state.seed}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>EARTH SKY Studio v0.02 — Wave 2</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="layout">
+    <header>
+      <div style="display:flex;align-items:center;">
+        <h1>EARTH SKY Studio v0.02</h1>
+        <span class="badge">Wave 2 · Atlas + Skipping + Bounds + Jitter</span>
+        <span class="frozen">v0.01 frozen baseline preserved</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;font-size:11px;color:var(--muted);">
+        <span id="gpuBadge">GPU Timer: probing…</span>
+        <button id="btnScreenshot" style="width:auto;padding:4px 10px;">Export PNG</button>
+        <button id="btnBenchmark" class="primary" style="width:auto;padding:4px 10px;">Run Wave 2 Matrix</button>
+      </div>
+    </header>
+
+    <aside class="panel">
+      <div class="group">
+        <h2>Wave 2 Experiment</h2>
+        <select id="selExp"></select>
+        <label>Active Variant</label>
+        <select id="selSub"></select>
+        <div id="mathNote" class="math-note"></div>
+      </div>
+
+      <div class="group">
+        <h2>Noise Source (ES-025)</h2>
+        <div class="row" style="margin-top:0;">
+          <select id="selSource">
+            <option value="1" selected>3D Noise Atlas (ES-025)</option>
+            <option value="0">Procedural fbm4 (v0.01)</option>
+          </select>
+          <select id="selAtlasSize">
+            <option value="64" selected>64³ (1.0 MiB)</option>
+            <option value="32">32³ (128 KiB)</option>
+          </select>
+        </div>
+        <div id="atlasStats" class="math-note mono" style="border-left-color:var(--accent);">Building 3D atlas…</div>
+      </div>
+
+      <div class="group">
+        <h2>Split-Screen A/B Compare</h2>
+        <label style="justify-content:flex-start;gap:8px;">
+          <input type="checkbox" id="chkSplit" style="width:auto;" /> Enable Split Divider (drag canvas)
+        </label>
+        <div class="row">
+          <div><label>Left</label><select id="selLeft"></select></div>
+          <div><label>Right</label><select id="selRight"></select></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h2>Sampling & Diagnostics</h2>
+        <label>Max Steps <span class="val" id="valSteps">64</span></label>
+        <select id="selSteps">
+          <option value="8">8 steps</option>
+          <option value="16">16 steps</option>
+          <option value="32">32 steps</option>
+          <option value="64" selected>64 steps</option>
+          <option value="128">128 steps</option>
+          <option value="256">256 steps</option>
+        </select>
+        <label>Resolution Scale <span class="val" id="valScale">1.00×</span></label>
+        <input id="rngScale" type="range" min="0.25" max="1.0" step="0.05" value="1.0" />
+        <label>Diagnostic View</label>
+        <select id="selDiag">
+          <option value="0">Beauty Pass</option>
+          <option value="1">Active Steps Heatmap</option>
+          <option value="2">Skipped Steps Ratio Heatmap</option>
+          <option value="3">Detail Noise Fetches Heatmap</option>
+          <option value="4">Transmittance (T)</option>
+          <option value="5">Top-Down Weather + SDF Field</option>
+          <option value="6">Sampling Jitter Pattern (4× zoom)</option>
+        </select>
+      </div>
+
+      <div class="group">
+        <h2>Camera, Weather & Sun</h2>
+        <select id="selCam">
+          <option value="cumulus">Low Cumulus Hero</option>
+          <option value="corridor">Clear-Sky Corridor (Skip Test)</option>
+          <option value="horizon">Horizon Sunset</option>
+          <option value="silver">Silver Lining (Into Sun)</option>
+          <option value="zenith">Looking Up / Zenith</option>
+        </select>
+        <div class="row">
+          <div><label>Seed</label><input id="inpSeed" type="number" value="42" step="1" /></div>
+          <div style="display:flex;align-items:flex-end;"><button id="btnRebuild">Rebuild Atlas</button></div>
+        </div>
+        <label>Sun Elevation <span class="val" id="valElev">24°</span></label>
+        <input id="rngElev" type="range" min="2" max="80" step="1" value="24" />
+        <label>Sun Azimuth <span class="val" id="valAzim">28°</span></label>
+        <input id="rngAzim" type="range" min="-180" max="180" step="1" value="28" />
+        <label>Cloud Coverage <span class="val" id="valCov">0.46</span></label>
+        <input id="rngCov" type="range" min="0.10" max="0.90" step="0.02" value="0.46" />
+        <div class="row">
+          <button id="btnPause">Pause</button>
+          <button id="btnError">Error vs Ref</button>
+        </div>
+      </div>
+
+      <div class="group" style="border-bottom:none;">
+        <h2>Measured Error & Benchmark Export</h2>
+        <div id="metricsBox" class="math-note mono" style="margin-top:0;">Click "Error vs Ref" or "Run Wave 2 Matrix".</div>
+        <button id="btnExportJson" style="margin-top:8px;">Download JSON Report</button>
+      </div>
+    </aside>
+
+    <main class="viewport">
+      <canvas id="glCanvas"></canvas>
+      <div class="hud" id="hud">Initializing WebGL2…</div>
+    </main>
+
+    <aside class="panel right">
+      <div class="tabs">
+        <button id="tabShader" class="active">Shader Editor</button>
+        <button id="tabTech">26 Techniques</button>
+      </div>
+      <div id="paneShader">
+        <div style="display:flex;gap:6px;margin-bottom:6px;">
+          <button id="btnCompile" class="primary">Recompile GLSL</button>
+          <button id="btnResetShader">Reset</button>
+        </div>
+        <textarea id="txtShader" class="code" spellcheck="false"></textarea>
+        <div id="shaderStatus" class="ok-box">Compiled cleanly.</div>
+        <div id="shaderError" class="error-box"></div>
+      </div>
+      <div id="paneTech" style="display:none;">
+        <input id="inpTechSearch" type="text" placeholder="Search ES-ID, name, wave, status…" style="margin-bottom:8px;" />
+        <div id="techList"></div>
+      </div>
+    </aside>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

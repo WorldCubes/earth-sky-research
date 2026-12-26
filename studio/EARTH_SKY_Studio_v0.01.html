@@ -1,0 +1,857 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>EARTH SKY Studio v0.01 — Wave 1</title>
+  <style>
+:root {
+  --bg: #0b0f17;
+  --panel: #121826;
+  --border: #243047;
+  --text: #e6edf7;
+  --muted: #8ea0bc;
+  --accent: #4aa3ff;
+  --accent2: #f5b942;
+  --good: #34d399;
+  --bad: #f87171;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%; width: 100%;
+  background: var(--bg); color: var(--text);
+  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  font-size: 13px; overflow: hidden;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 300px 1fr 370px;
+  grid-template-rows: 46px 1fr;
+  height: 100vh; width: 100vw;
+}
+header {
+  grid-column: 1 / 4;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--border);
+}
+header h1 { font-size: 14px; margin: 0; letter-spacing: 0.04em; }
+header .badge {
+  font-size: 11px; color: var(--accent2); border: 1px solid var(--accent2);
+  border-radius: 999px; padding: 2px 8px; margin-left: 8px;
+}
+.panel {
+  background: var(--panel); overflow-y: auto; padding: 12px;
+  border-right: 1px solid var(--border);
+}
+.panel.right { border-right: none; border-left: 1px solid var(--border); }
+.viewport {
+  position: relative; background: #000; display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+canvas { width: 100%; height: 100%; display: block; cursor: ew-resize; }
+.hud {
+  position: absolute; top: 10px; left: 10px;
+  background: rgba(11, 15, 23, 0.78); backdrop-filter: blur(4px);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px;
+  pointer-events: none; line-height: 1.5;
+}
+.group { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.group h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 8px 0; }
+label { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 3px; color: var(--text); }
+label span.val { color: var(--accent); font-family: ui-monospace, monospace; font-size: 11px; }
+select, input[type="text"], input[type="number"], button {
+  width: 100%; background: #0d121d; color: var(--text);
+  border: 1px solid var(--border); border-radius: 5px; padding: 6px 8px; font-size: 12px;
+}
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+button {
+  cursor: pointer; background: #182338; border-color: #2f4368; font-weight: 600;
+  transition: background 0.12s;
+}
+button:hover { background: #223250; }
+button.primary { background: #1d4ed8; border-color: #3b82f6; }
+button.primary:hover { background: #2563eb; }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.tabs button { padding: 5px 6px; font-size: 11px; }
+.tabs button.active { background: var(--accent); color: #050a14; border-color: var(--accent); }
+textarea.code {
+  width: 100%; height: calc(100vh - 210px); resize: none;
+  background: #080c14; color: #c7d6ed; border: 1px solid var(--border);
+  border-radius: 5px; padding: 8px; font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px; line-height: 1.45; white-space: pre; tab-size: 2;
+}
+.error-box {
+  margin-top: 6px; padding: 6px 8px; border-radius: 4px; font-size: 11px;
+  font-family: ui-monospace, monospace; background: rgba(248, 113, 113, 0.12);
+  color: var(--bad); border: 1px solid var(--bad); white-space: pre-wrap; display: none;
+}
+.ok-box {
+  margin-top: 6px; padding: 5px 8px; border-radius: 4px; font-size: 11px;
+  background: rgba(52, 211, 153, 0.12); color: var(--good); border: 1px solid var(--good);
+}
+.tech-card {
+  background: #0d1320; border: 1px solid var(--border); border-radius: 5px;
+  padding: 7px 8px; margin-bottom: 6px;
+}
+.tech-card .top { display: flex; justify-content: space-between; font-weight: 600; font-size: 12px; }
+.tech-card .meta { color: var(--accent2); font-size: 10px; margin: 2px 0 4px; }
+.tech-card p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.35; }
+.math-note {
+  background: #0d1320; border-left: 3px solid var(--accent2);
+  padding: 6px 8px; font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.4;
+}
+
+</style>
+</head>
+<body>
+  <div class="layout">
+    <header>
+      <div style="display:flex;align-items:center;">
+        <h1>EARTH SKY Studio v0.01</h1>
+        <span class="badge">Wave 1 · WebGL2</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;font-size:11px;color:var(--muted);">
+        <span id="gpuBadge">GPU Timer: probing…</span>
+        <button id="btnScreenshot" style="width:auto;padding:4px 10px;">Export PNG</button>
+        <button id="btnBenchmark" class="primary" style="width:auto;padding:4px 10px;">Run Benchmark</button>
+      </div>
+    </header>
+
+    <aside class="panel">
+      <div class="group">
+        <h2>Experiment</h2>
+        <select id="selExp"></select>
+        <label>Active Variant</label>
+        <select id="selSub"></select>
+        <div id="mathNote" class="math-note"></div>
+      </div>
+
+      <div class="group">
+        <h2>Split-Screen Comparison</h2>
+        <label style="justify-content:flex-start;gap:8px;">
+          <input type="checkbox" id="chkSplit" style="width:auto;" /> Enable A/B Split Divider
+        </label>
+        <div class="row">
+          <div>
+            <label>Left</label>
+            <select id="selLeft"></select>
+          </div>
+          <div>
+            <label>Right</label>
+            <select id="selRight"></select>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h2>Sampling & Quality</h2>
+        <label>Reference Steps <span class="val" id="valSteps">64</span></label>
+        <select id="selSteps">
+          <option value="8">8 steps</option>
+          <option value="16">16 steps</option>
+          <option value="32">32 steps</option>
+          <option value="64" selected>64 steps</option>
+          <option value="128">128 steps</option>
+          <option value="256">256 steps</option>
+        </select>
+        <label>Resolution Scale <span class="val" id="valScale">1.00×</span></label>
+        <input id="rngScale" type="range" min="0.25" max="1.0" step="0.05" value="1.0" />
+        <label>Diagnostic View</label>
+        <select id="selDiag">
+          <option value="0">Beauty Pass</option>
+          <option value="1">Step Count Heatmap</option>
+          <option value="2">Transmittance (T)</option>
+          <option value="3">Noise Evaluations Heatmap</option>
+        </select>
+      </div>
+
+      <div class="group">
+        <h2>Camera, Weather & Sun</h2>
+        <label>Fixed Camera Preset</label>
+        <select id="selCam">
+          <option value="cumulus">Low Cumulus Hero</option>
+          <option value="horizon">Horizon Sunset</option>
+          <option value="silver">Silver Lining (Into Sun)</option>
+          <option value="zenith">Looking Up / Zenith</option>
+        </select>
+        <label>Weather Seed</label>
+        <input id="inpSeed" type="number" value="42" step="1" />
+        <label>Sun Elevation <span class="val" id="valElev">24°</span></label>
+        <input id="rngElev" type="range" min="2" max="80" step="1" value="24" />
+        <label>Sun Azimuth <span class="val" id="valAzim">28°</span></label>
+        <input id="rngAzim" type="range" min="-180" max="180" step="1" value="28" />
+        <label>Cloud Coverage <span class="val" id="valCov">0.56</span></label>
+        <input id="rngCov" type="range" min="0.1" max="0.95" step="0.01" value="0.56" />
+        <div class="row">
+          <button id="btnPause">Pause</button>
+          <button id="btnError">Measure RMSE vs 256</button>
+        </div>
+      </div>
+
+      <div class="group" style="border-bottom:none;">
+        <h2>Error & Export</h2>
+        <div id="metricsBox" class="math-note" style="margin-top:0;">Click "Measure RMSE vs 256" or "Run Benchmark" to record numerical results.</div>
+        <button id="btnExportJson" style="margin-top:8px;">Download JSON Report</button>
+      </div>
+    </aside>
+
+    <main class="viewport">
+      <canvas id="glCanvas"></canvas>
+      <div class="hud" id="hud">Initializing WebGL2…</div>
+    </main>
+
+    <aside class="panel right">
+      <div class="tabs">
+        <button id="tabShader" class="active">Shader Editor</button>
+        <button id="tabTech">26 Techniques</button>
+      </div>
+      <div id="paneShader">
+        <div style="display:flex;gap:6px;margin-bottom:6px;">
+          <button id="btnCompile" class="primary">Recompile GLSL</button>
+          <button id="btnResetShader">Reset</button>
+        </div>
+        <textarea id="txtShader" class="code" spellcheck="false"></textarea>
+        <div id="shaderStatus" class="ok-box">Compiled cleanly.</div>
+        <div id="shaderError" class="error-box"></div>
+      </div>
+      <div id="paneTech" style="display:none;">
+        <input id="inpTechSearch" type="text" placeholder="Search ES-ID, name, category, status…" style="margin-bottom:8px;" />
+        <div id="techList"></div>
+      </div>
+    </aside>
+  </div>
+  <script type="module">
+// EARTH SKY Studio v0.01 — Searchable Catalog of 26 Research Techniques (ES-001 .. ES-026)
+const TECHNIQUES = [
+  { id: "ES-001", name: "Adaptive Ray Marching", category: "Ray Marching", status: "Established", wave: "Wave 1", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-01", summary: "Distance- and transmittance-driven step size; coarse in empty sky, fine at cloud boundaries, early exit when T < eps." },
+  { id: "ES-002", name: "Conservative Empty-Space Skipping (SDF)", category: "Empty-Space Skipping", status: "Published", wave: "Wave 2", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-02", summary: "Sphere tracing through a compressed 3D SDF (Nubis^3, SIGGRAPH 2023) to leap over clear sky without skipping cloud matter." },
+  { id: "ES-003", name: "Hierarchical Max-Density Mip / Brick Skipping", category: "Empty-Space Skipping", status: "Established", wave: "Wave 2", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-02", summary: "Zero-density parent mip cell guarantees empty children; ideal for fully dynamic weather without SDF rebuilds." },
+  { id: "ES-004", name: "Hierarchical Noise Evaluation (LOD)", category: "Noise & Bounds", status: "Established", wave: "Wave 2", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-03", summary: "Evaluate cheap base shape first; skip high-frequency detail octaves when outside erosion margin or beyond Nyquist limit." },
+  { id: "ES-005", name: "Dual-Bound Density Rejection", category: "Noise & Bounds", status: "Hypothesis", wave: "Wave 2", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-03", summary: "Original EARTH SKY bound: skip detail noise both outside clouds (base + d_max <= 0) and inside opaque cores (base + d_min >= 1)." },
+  { id: "ES-006", name: "Analytical / Polynomial Segment Integration", category: "Integration", status: "Established", wave: "Wave 1", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-04", summary: "Exact Beer-Lambert segment integral S*(1 - exp(-sigma*dt))/sigma for piecewise-constant media; eliminates banding." },
+  { id: "ES-007", name: "Pre-Integrated Volume Rendering (2D LUT)", category: "Integration", status: "Established", wave: "Wave 2", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-04", summary: "2D lookup table of exact line integrals between front/back scalar values (Engel et al., 2001)." },
+  { id: "ES-008", name: "Analytical Cloud Primitives", category: "Primitives", status: "Established", wave: "Wave 4", compat: "WebGL2 / WebGPU / Mobile+", exp: "EXP-05", summary: "Ellipsoid/capsule/lobe primitives with closed-form chord transmittance; zero empty-space marching." },
+  { id: "ES-009", name: "Volumetric Ray-Traced Gaussian Primitives", category: "Gaussians", status: "Published", wave: "Wave 4", compat: "WebGPU (Partial WebGL2)", exp: "EXP-06", summary: "Don't Splat your Gaussians (SIGGRAPH 2025): anisotropic Gaussian participating media with exact erf transmittance." },
+  { id: "ES-010", name: "Hybrid Physics-Optical Gaussian Clouds", category: "Gaussians", status: "Published", wave: "Wave 4", compat: "WebGPU (Partial WebGL2)", exp: "EXP-06", summary: "GauSmoke (SIGGRAPH 2026): couples divergence-free advection directly to Gaussian primitive distributions." },
+  { id: "ES-011", name: "Temporal Reprojection & Checkerboard", category: "Reuse & Temporal", status: "Established", wave: "Wave 3", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-07", summary: "Amortizes ray marching over 4x-16x frames using camera/parallax reprojection, EMA blend, and neighborhood clamping." },
+  { id: "ES-012", name: "Spatiotemporal Blue Noise & R2 Jittering", category: "Sampling", status: "Established", wave: "Wave 2", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-08", summary: "Pushes sampling error into high spatial/temporal frequencies to replace banding with subtle grain." },
+  { id: "ES-013", name: "Filter-Adapted Sampling", category: "Sampling", status: "Hypothesis", wave: "Wave 2", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-08", summary: "Original EARTH SKY direction: match jitter kernel and clamping tightness directly to local history variance." },
+  { id: "ES-014", name: "Cached Illumination / Voxel Light Grid", category: "Lighting", status: "Published", wave: "Wave 3", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-09", summary: "Async 3D light transmittance grid (Nubis^3) replacing per-step shadow marches with one trilinear fetch." },
+  { id: "ES-015", name: "Multi-Scattering Octaves", category: "Lighting", status: "Established", wave: "Wave 1", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-10", summary: "Wrenninge (2013) / Frostbite octaves summing attenuated extinction, contribution, and softened phase eccentricity." },
+  { id: "ES-016", name: "Dual-Lobe Henyey-Greenstein + Beer-Powder", category: "Lighting", status: "Established", wave: "Wave 1", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-10", summary: "Forward silver-lining lobe + backward glow lobe combined with Beer-Powder rim boost (1 - exp(-2*tau))." },
+  { id: "ES-017", name: "Hillaire Dynamic Sky Atmosphere LUTs", category: "Atmosphere", status: "Established", wave: "Wave 3", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-11", summary: "EGSR 2020 / UE Sky Atmosphere: compact dynamic Transmittance, Multi-Scattering, Sky-View, and Aerial Perspective LUTs." },
+  { id: "ES-018", name: "Fast Chapman Optical-Depth Approximation", category: "Atmosphere", status: "Established", wave: "Wave 3", compat: "WebGL2 / WebGPU / Mobile+", exp: "EXP-11", summary: "Analytical planetary slanted-ray optical depth without ray marching or LUT memory." },
+  { id: "ES-019", name: "Persistent 2D Cloud-Shadow Map", category: "World Coupling", status: "Established", wave: "Wave 3", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-12", summary: "World-space 2D shadow map projected from cloud optical depth along sun direction." },
+  { id: "ES-020", name: "Persistent Weather Fields", category: "World Coupling", status: "Established", wave: "Wave 3", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-12", summary: "Deterministic RGBA state field encoding coverage, cloud type, precipitation, and wind advection." },
+  { id: "ES-021", name: "Hybrid Volumetric + Rasterised Layers", category: "Architecture", status: "Established", wave: "Wave 4", compat: "WebGL2 / WebGPU / Mobile+", exp: "EXP-13", summary: "Full 3D marching for near/mid-field, analytical 2D cirrus, and cached horizon impostors." },
+  { id: "ES-022", name: "Shader Arithmetic & Register Optimization", category: "GPU Optimization", status: "Established", wave: "Wave 4", compat: "WebGL2 / WebGPU / Mobile+", exp: "EXP-14", summary: "FP16 for color/transmittance, FP32 for planetary positions, fast exp2, channel packing." },
+  { id: "ES-023", name: "Half/Quarter-Res Bilateral Upsample", category: "Reuse & Temporal", status: "Established", wave: "Wave 3", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-07", summary: "Compute low-frequency cloud radiance at 0.25x pixels with depth-edge aware upsampling." },
+  { id: "ES-024", name: "Epipolar / Radial Sky-Ray Reuse", category: "Reuse & Temporal", status: "Established", wave: "Future", compat: "WebGL2 / WebGPU / Mobile", exp: "Future", summary: "Engelhardt & Dachsbacher (2010): sample crepuscular rays densely along radial depth edges from the sun." },
+  { id: "ES-025", name: "Precomputed Curl-Warped Noise Atlas", category: "Noise & Bounds", status: "Established", wave: "Wave 1", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-01", summary: "Channel-packed seamless 3D Perlin-Worley + Worley octaves generated deterministically from seed." },
+  { id: "ES-026", name: "Non-Exponential Clustered Attenuation", category: "Lighting", status: "Hypothesis", wave: "Wave 1", compat: "WebGL2 / WebGPU / Mobile", exp: "EXP-10", summary: "Bitterli et al. (2018) inspired 2-term sum-of-exponentials transmittance for correlated cloud droplets." }
+];
+
+
+// EARTH SKY Studio v0.01 — Accessible & Editable GLSL ES 3.00 Shaders
+// Wave 1 Experiments: EXP-01 (Baseline / Adaptive), EXP-04 (Integration), EXP-10 (Lighting)
+
+const VERTEX_SHADER = `#version 300 es
+precision highp float;
+out vec2 vUv;
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  vUv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const COMMON_GLSL = `precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform vec2 uResolution;
+uniform float uTime;
+uniform float uSeed;
+uniform vec3 uCameraPos;
+uniform vec3 uCameraTarget;
+uniform float uSunElev;
+uniform float uSunAzim;
+uniform float uCoverage;
+uniform int uSteps;
+uniform int uMode;          // 0=EXP-01, 1=EXP-04, 2=EXP-10
+uniform int uSubMode;       // experiment-specific variant
+uniform int uDiagnostic;    // 0=beauty, 1=step heatmap, 2=transmittance, 3=noise evals
+uniform float uSplit;       // split screen divider [0..1]
+uniform int uSplitEnable;
+uniform int uLeftSubMode;
+uniform int uRightSubMode;
+
+const float PI = 3.14159265359;
+const float CLOUD_BASE = 1.6;
+const float CLOUD_TOP  = 4.8;
+
+float hash31(vec3 p) {
+  p = fract(p * 0.1031 + uSeed * 0.0173);
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+
+float valueNoise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash31(i + vec3(0,0,0)), hash31(i + vec3(1,0,0)), f.x),
+        mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+        mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y), f.z);
+}
+
+float fbm4(vec3 p, inout int evals) {
+  evals += 4;
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * valueNoise(p);
+    p = p * 2.03 + vec3(1.7, -1.2, 2.3);
+    a *= 0.5;
+  }
+  return v;
+}
+
+float sampleDensity(vec3 p, inout int evals) {
+  float h = clamp((p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE), 0.0, 1.0);
+  if (h <= 0.0 || h >= 1.0) return 0.0;
+
+  // Soft cumulus height profile
+  float heightGrad = smoothstep(0.0, 0.20, h) * (1.0 - smoothstep(0.55, 1.0, h));
+  vec3 wind = vec3(uTime * 0.22, 0.0, uTime * 0.08);
+  vec3 q = (p + wind) * vec3(0.28, 0.42, 0.28);
+
+  float base = fbm4(q, evals);
+  float threshold = mix(0.68, 0.30, uCoverage);
+  float d = (base * heightGrad - threshold * 0.65) * 3.1;
+  return max(d, 0.0);
+}
+
+float hgPhase(float cosTheta, float g) {
+  float g2 = g * g;
+  return (1.0 - g2) / (4.0 * PI * pow(max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4), 1.5));
+}
+
+vec3 skyBackground(vec3 rd, vec3 sunDir) {
+  float up = clamp(rd.y, 0.0, 1.0);
+  vec3 zenith = vec3(0.11, 0.28, 0.62);
+  vec3 horizon = mix(vec3(0.76, 0.62, 0.48), vec3(0.58, 0.75, 0.94), smoothstep(0.02, 0.35, sunDir.y));
+  vec3 col = mix(horizon, zenith, pow(up, 0.55));
+  float sunAmt = max(dot(rd, sunDir), 0.0);
+  col += vec3(1.0, 0.78, 0.46) * pow(sunAmt, 12.0) * 0.45;
+  col += vec3(1.0, 0.96, 0.88) * smoothstep(0.9985, 0.9996, sunAmt) * 4.0;
+  return col;
+}
+
+float lightMarch(vec3 p, vec3 sunDir, inout int evals) {
+  float tau = 0.0;
+  float stepLen = 0.55;
+  for (int i = 0; i < 4; i++) {
+    p += sunDir * stepLen;
+    tau += sampleDensity(p, evals) * stepLen;
+    stepLen *= 1.35;
+  }
+  return tau;
+}
+`;
+
+const FRAGMENT_SHADER_BODY = `
+vec4 evaluateCloud(vec3 ro, vec3 rd, vec3 sunDir, int mode, int subMode, out int stepsTaken, out int noiseEvals) {
+  stepsTaken = 0;
+  noiseEvals = 0;
+
+  // Ray-slab intersection
+  if (abs(rd.y) < 1e-4) return vec4(0.0, 0.0, 0.0, 1.0);
+  float t0 = (CLOUD_BASE - ro.y) / rd.y;
+  float t1 = (CLOUD_TOP  - ro.y) / rd.y;
+  if (t0 > t1) { float tmp = t0; t0 = t1; t1 = tmp; }
+  t0 = max(t0, 0.0);
+  t1 = min(t1, 36.0);
+  if (t1 <= t0) return vec4(0.0, 0.0, 0.0, 1.0);
+
+  int maxSteps = max(uSteps, 1);
+  float span = t1 - t0;
+  float dtBase = span / float(maxSteps);
+  float t = t0 + dtBase * 0.5;
+
+  float T = 1.0;
+  vec3 acc = vec3(0.0);
+  float cosTheta = dot(rd, sunDir);
+  vec3 sunCol = mix(vec3(1.0, 0.55, 0.28), vec3(1.0, 0.95, 0.86), smoothstep(0.02, 0.35, sunDir.y)) * 2.2;
+  vec3 ambCol = mix(vec3(0.32, 0.36, 0.48), vec3(0.42, 0.55, 0.78), smoothstep(0.02, 0.35, sunDir.y));
+
+  // Pre-compute phase for EXP-01 / EXP-04
+  float phaseBase = mix(hgPhase(cosTheta, 0.65), hgPhase(cosTheta, -0.25), 0.3);
+
+  float prevDens = 0.0;
+  for (int i = 0; i < 256; i++) {
+    if (i >= maxSteps || t >= t1 || T < 0.01) break;
+    stepsTaken++;
+
+    // EXP-01 subMode=1: Adaptive step sizing (distance + empty space)
+    float dt = dtBase;
+    if (mode == 0 && subMode == 1) {
+      dt = dtBase * mix(0.65, 1.75, clamp((t - t0) / 28.0, 0.0, 1.0));
+    }
+
+    vec3 p = ro + rd * t;
+    float d = sampleDensity(p, noiseEvals);
+
+    if (d > 0.002) {
+      float sigma = d * 1.15;
+      float tauL = lightMarch(p, sunDir, noiseEvals) * 1.15;
+
+      // Lighting model (isolated for EXP-10)
+      vec3 direct = vec3(0.0);
+      if (mode == 2) {
+        if (subMode == 0) {
+          // Single scattering HG
+          direct = sunCol * exp(-tauL) * hgPhase(cosTheta, 0.55);
+        } else if (subMode == 1) {
+          // Dual-lobe HG + Beer-Powder (ES-016)
+          float dual = mix(hgPhase(cosTheta, 0.78), hgPhase(cosTheta, -0.32), 0.28);
+          float powder = 1.0 - exp(-2.0 * d * dt);
+          direct = sunCol * exp(-tauL) * dual * (0.35 + 1.35 * powder);
+        } else if (subMode == 2) {
+          // Multi-scattering octaves (ES-015, Wrenninge-style 3 octaves)
+          float ms = 0.0;
+          float a = 1.0, b = 1.0, c = 1.0;
+          for (int oct = 0; oct < 3; oct++) {
+            float pOct = mix(hgPhase(cosTheta, 0.75 * c), hgPhase(cosTheta, -0.25 * c), 0.28);
+            ms += a * exp(-tauL * b) * pOct;
+            a *= 0.52; b *= 0.42; c *= 0.5;
+          }
+          direct = sunCol * ms;
+        } else {
+          // Non-exponential clustered attenuation (ES-026 hypothesis)
+          float dual = mix(hgPhase(cosTheta, 0.78), hgPhase(cosTheta, -0.30), 0.25);
+          float trans = 0.62 * exp(-tauL) + 0.38 * exp(-tauL * 0.28);
+          direct = sunCol * trans * dual * 1.25;
+        }
+      } else {
+        direct = sunCol * exp(-tauL) * phaseBase;
+      }
+
+      float h = clamp((p.y - CLOUD_BASE) / (CLOUD_TOP - CLOUD_BASE), 0.0, 1.0);
+      vec3 S = direct + ambCol * (0.45 + 0.55 * h);
+
+      // Integration scheme (isolated for EXP-04)
+      if (mode == 1 && subMode == 0) {
+        // Naive Euler midpoint (shows banding & energy error at low step count)
+        acc += T * S * sigma * dt;
+        T *= max(1.0 - sigma * dt, 0.0);
+      } else if (mode == 1 && subMode == 2) {
+        // Linear-density trapezoidal optical depth + exact Beer-Lambert segment
+        float sigmaAvg = 0.5 * (prevDens * 1.15 + sigma);
+        float stepT = exp(-sigmaAvg * dt);
+        acc += T * S * (1.0 - stepT);
+        T *= stepT;
+      } else {
+        // Exact analytical Beer-Lambert segment integral for piecewise-constant S, sigma (ES-006)
+        float stepT = exp(-sigma * dt);
+        acc += T * S * (1.0 - stepT);
+        T *= stepT;
+      }
+    }
+    prevDens = d;
+    t += dt;
+  }
+
+  return vec4(acc, T);
+}
+
+vec3 heatMap(float x) {
+  x = clamp(x, 0.0, 1.0);
+  return mix(mix(vec3(0.05, 0.12, 0.35), vec3(0.10, 0.85, 0.65), smoothstep(0.0, 0.5, x)),
+             vec3(1.0, 0.25, 0.15), smoothstep(0.5, 1.0, x));
+}
+
+void main() {
+  vec2 uv = vUv;
+  vec2 p = (uv * 2.0 - 1.0) * vec2(uResolution.x / uResolution.y, 1.0);
+
+  vec3 ro = uCameraPos;
+  vec3 fwd = normalize(uCameraTarget - ro);
+  vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+  vec3 up = cross(right, fwd);
+  vec3 rd = normalize(fwd + p.x * right * 0.72 + p.y * up * 0.72);
+
+  float el = radians(uSunElev);
+  float az = radians(uSunAzim);
+  vec3 sunDir = normalize(vec3(cos(el) * sin(az), sin(el), cos(el) * cos(az)));
+
+  int sub = uSubMode;
+  if (uSplitEnable == 1) {
+    sub = (uv.x < uSplit) ? uLeftSubMode : uRightSubMode;
+  }
+
+  int stepsTaken = 0;
+  int noiseEvals = 0;
+  vec4 cloud = evaluateCloud(ro, rd, sunDir, uMode, sub, stepsTaken, noiseEvals);
+
+  if (uDiagnostic == 1) {
+    fragColor = vec4(heatMap(float(stepsTaken) / float(max(uSteps, 1))), 1.0);
+    return;
+  }
+  if (uDiagnostic == 2) {
+    fragColor = vec4(vec3(cloud.a), 1.0);
+    return;
+  }
+  if (uDiagnostic == 3) {
+    fragColor = vec4(heatMap(float(noiseEvals) / float(max(uSteps * 12, 1))), 1.0);
+    return;
+  }
+
+  vec3 sky = skyBackground(rd, sunDir);
+  vec3 col = sky * cloud.a + cloud.rgb;
+
+  // ACES-like filmic tonemap + sRGB
+  col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+  col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+
+  if (uSplitEnable == 1 && abs(uv.x - uSplit) < 1.5 / uResolution.x) {
+    col = vec3(1.0, 0.85, 0.35);
+  }
+  fragColor = vec4(col, 1.0);
+}`;
+
+const EXPERIMENTS = [
+  {
+    id: "EXP-01",
+    mode: 0,
+    title: "EXP-01 — Baseline vs Adaptive Ray Marching",
+    math: "Fixed dt = (t₁ - t₀)/N vs distance-adaptive dt(t) with early exit T < 0.01.",
+    subModes: [
+      { id: 0, label: "Uniform Fixed Step (Baseline)" },
+      { id: 1, label: "Adaptive Distance Step (ES-001)" }
+    ]
+  },
+  {
+    id: "EXP-04",
+    mode: 1,
+    title: "EXP-04 — Integration Schemes (Exact vs Approx)",
+    math: "Exact for piecewise-constant (S, σ): L = S·(1 - e^{-σΔt})/σ. Trapezoidal uses σ_avg = ½(σ₀+σ₁). Euler is naive approximation.",
+    subModes: [
+      { id: 0, label: "Naive Euler Midpoint (Approx)" },
+      { id: 1, label: "Analytical Beer-Lambert (Exact Const-Seg)" },
+      { id: 2, label: "Trapezoidal Linear Density (Approx)" }
+    ]
+  },
+  {
+    id: "EXP-10",
+    mode: 2,
+    title: "EXP-10 — Lighting Approximations Comparison",
+    math: "Compares Single HG, Dual-Lobe HG + Beer-Powder (1 - e^{-2τ}), 3-Octave Multi-Scattering, and Non-Exponential Clustered Attenuation.",
+    subModes: [
+      { id: 0, label: "Single-Scattering HG" },
+      { id: 1, label: "Dual-Lobe HG + Beer-Powder (ES-016)" },
+      { id: 2, label: "Multi-Scattering 3-Octave (ES-015)" },
+      { id: 3, label: "Non-Exponential Clustered (ES-026)" }
+    ]
+  }
+];
+
+
+
+
+const DEFAULT_FRAG = `#version 300 es\n${COMMON_GLSL}\n${FRAGMENT_SHADER_BODY}`;
+const CAMERAS = {
+  cumulus: { pos: [0, 0.7, 0], target: [0.4, 3.2, 8.0] },
+  horizon: { pos: [0, 0.5, 0], target: [0.0, 2.0, 12.0] },
+  silver:  { pos: [0, 0.8, 0], target: [4.2, 3.4, 7.5] },
+  zenith:  { pos: [0, 0.7, 0], target: [0.1, 6.0, 2.2] }
+};
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("glCanvas");
+const gl = canvas.getContext("webgl2", { antialias: false, preserveDrawingBuffer: true });
+if (!gl) { $("hud").textContent = "WebGL2 is required but unavailable in this browser."; throw new Error("No WebGL2"); }
+
+const timerExt = gl.getExtension("EXT_disjoint_timer_query_webgl2");
+$("gpuBadge").textContent = timerExt ? "GPU Timer: EXT_disjoint_timer_query_webgl2 ✓" : "GPU Timer: CPU fallback";
+
+let program = null, uniforms = {};
+let lastBenchReport = null;
+let state = {
+  expIdx: 1, subMode: 1, leftSub: 0, rightSub: 1, split: 0.5, splitEnable: false,
+  steps: 64, scale: 1.0, diag: 0, cam: "cumulus", seed: 42,
+  elev: 24, azim: 28, coverage: 0.56, paused: false, time: 1.2
+};
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    const log = gl.getShaderInfoLog(s);
+    gl.deleteShader(s);
+    throw new Error(log || "Shader compile failed");
+  }
+  return s;
+}
+
+function buildProgram(fragSrc) {
+  const vs = compileShader(gl.VERTEX_SHADER, VERTEX_SHADER);
+  const fs = compileShader(gl.FRAGMENT_SHADER, fragSrc);
+  const p = gl.createProgram();
+  gl.attachShader(p, vs); gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  gl.deleteShader(vs); gl.deleteShader(fs);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    const log = gl.getProgramInfoLog(p);
+    gl.deleteProgram(p);
+    throw new Error(log || "Program link failed");
+  }
+  if (program) gl.deleteProgram(program);
+  program = p;
+  const names = ["uResolution","uTime","uSeed","uCameraPos","uCameraTarget","uSunElev","uSunAzim","uCoverage","uSteps","uMode","uSubMode","uDiagnostic","uSplit","uSplitEnable","uLeftSubMode","uRightSubMode"];
+  uniforms = {};
+  for (const n of names) uniforms[n] = gl.getUniformLocation(program, n);
+}
+
+function applyCompile(src) {
+  try {
+    buildProgram(src);
+    $("shaderError").style.display = "none";
+    $("shaderStatus").style.display = "block";
+    $("shaderStatus").textContent = "Compiled cleanly.";
+  } catch (e) {
+    $("shaderStatus").style.display = "none";
+    $("shaderError").style.display = "block";
+    $("shaderError").textContent = e.message;
+  }
+}
+
+function syncExperimentUI() {
+  const exp = EXPERIMENTS[state.expIdx];
+  $("mathNote").textContent = exp.math;
+  const fill = (sel, val) => {
+    sel.innerHTML = "";
+    for (const sm of exp.subModes) {
+      const o = document.createElement("option");
+      o.value = sm.id; o.textContent = sm.label;
+      if (sm.id === val) o.selected = true;
+      sel.appendChild(o);
+    }
+  };
+  state.subMode = exp.subModes.some((s) => s.id === state.subMode) ? state.subMode : exp.subModes[0].id;
+  state.leftSub = exp.subModes[0].id;
+  state.rightSub = exp.subModes[Math.min(1, exp.subModes.length - 1)].id;
+  fill($("selSub"), state.subMode);
+  fill($("selLeft"), state.leftSub);
+  fill($("selRight"), state.rightSub);
+}
+
+function resize() {
+  const rect = canvas.getBoundingClientRect();
+  const w = Math.max(64, Math.floor(rect.width * state.scale));
+  const h = Math.max(64, Math.floor(rect.height * state.scale));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+    gl.viewport(0, 0, w, h);
+  }
+}
+
+function drawFrame(override = null) {
+  resize();
+  const exp = EXPERIMENTS[override?.expIdx ?? state.expIdx];
+  const cam = CAMERAS[override?.cam ?? state.cam];
+  gl.useProgram(program);
+  gl.uniform2f(uniforms.uResolution, canvas.width, canvas.height);
+  gl.uniform1f(uniforms.uTime, override?.time ?? state.time);
+  gl.uniform1f(uniforms.uSeed, override?.seed ?? state.seed);
+  gl.uniform3fv(uniforms.uCameraPos, cam.pos);
+  gl.uniform3fv(uniforms.uCameraTarget, cam.target);
+  gl.uniform1f(uniforms.uSunElev, override?.elev ?? state.elev);
+  gl.uniform1f(uniforms.uSunAzim, override?.azim ?? state.azim);
+  gl.uniform1f(uniforms.uCoverage, override?.coverage ?? state.coverage);
+  gl.uniform1i(uniforms.uSteps, override?.steps ?? state.steps);
+  gl.uniform1i(uniforms.uMode, exp.mode);
+  gl.uniform1i(uniforms.uSubMode, override?.subMode ?? state.subMode);
+  gl.uniform1i(uniforms.uDiagnostic, override?.diag ?? state.diag);
+  gl.uniform1f(uniforms.uSplit, state.split);
+  gl.uniform1i(uniforms.uSplitEnable, override ? 0 : (state.splitEnable ? 1 : 0));
+  gl.uniform1i(uniforms.uLeftSubMode, state.leftSub);
+  gl.uniform1i(uniforms.uRightSubMode, state.rightSub);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+function readPixels() {
+  const buf = new Uint8Array(canvas.width * canvas.height * 4);
+  gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  return buf;
+}
+
+function imageError(a, b) {
+  let sumSq = 0, sumAbs = 0;
+  const n = (a.length / 4) * 3;
+  for (let i = 0; i < a.length; i += 4) {
+    for (let c = 0; c < 3; c++) {
+      const d = (a[i + c] - b[i + c]) / 255;
+      sumSq += d * d;
+      sumAbs += Math.abs(d);
+    }
+  }
+  const mse = sumSq / n;
+  const rmse = Math.sqrt(mse);
+  const mae = sumAbs / n;
+  const psnr = mse > 1e-12 ? 10 * Math.log10(1 / mse) : 99.9;
+  return { rmse: +rmse.toFixed(5), mae: +mae.toFixed(5), psnr: +psnr.toFixed(2) };
+}
+
+function measureRmseVs256() {
+  drawFrame({ steps: 256, diag: 0 });
+  const ref = readPixels();
+  drawFrame({ steps: state.steps, diag: 0 });
+  const cur = readPixels();
+  const err = imageError(cur, ref);
+  $("metricsBox").textContent = `${EXPERIMENTS[state.expIdx].id} (sub=${state.subMode}) @ ${state.steps} steps vs 256:\nRMSE: ${err.rmse} | MAE: ${err.mae} | PSNR: ${err.psnr} dB`;
+  return err;
+}
+
+function runBenchmark() {
+  const exp = EXPERIMENTS[state.expIdx];
+  const stepList = [8, 16, 32, 64, 128];
+  drawFrame({ steps: 256, diag: 0 });
+  const ref = readPixels();
+  const results = [];
+  for (const sm of exp.subModes) {
+    for (const st of stepList) {
+      const t0 = performance.now();
+      for (let i = 0; i < 3; i++) drawFrame({ subMode: sm.id, steps: st, diag: 0 });
+      gl.finish();
+      const ms = (performance.now() - t0) / 3;
+      const err = imageError(readPixels(), ref);
+      results.push({ variant: sm.label, steps: st, cpuSyncMs: +ms.toFixed(2), ...err });
+    }
+  }
+  lastBenchReport = {
+    studio: "EARTH SKY Studio v0.01",
+    timestamp: new Date().toISOString(),
+    experiment: exp.id,
+    seed: state.seed,
+    camera: state.cam,
+    resolution: `${canvas.width}x${canvas.height}`,
+    gpuTimerSupported: !!timerExt,
+    results
+  };
+  const lines = results.slice(0, 8).map((r) => `${r.steps}s | ${r.cpuSyncMs}ms | RMSE ${r.rmse} | ${r.variant.slice(0, 18)}`);
+  $("metricsBox").textContent = `Benchmark complete (${results.length} runs).\n` + lines.join("\n");
+}
+
+function renderTechniques(q = "") {
+  const term = q.trim().toLowerCase();
+  const box = $("techList");
+  box.innerHTML = "";
+  const list = TECHNIQUES.filter((t) =>
+    !term || `${t.id} ${t.name} ${t.category} ${t.status} ${t.wave} ${t.summary}`.toLowerCase().includes(term)
+  );
+  for (const t of list) {
+    const d = document.createElement("div");
+    d.className = "tech-card";
+    d.innerHTML = `<div class="top"><span>${t.id} · ${t.name}</span><span style="color:var(--accent);font-size:10px;">${t.wave}</span></div>
+      <div class="meta">${t.category} · ${t.status} · ${t.compat} · ${t.exp}</div>
+      <p>${t.summary}</p>`;
+    box.appendChild(d);
+  }
+}
+
+// UI wiring
+EXPERIMENTS.forEach((e, i) => {
+  const o = document.createElement("option");
+  o.value = i; o.textContent = e.title;
+  $("selExp").appendChild(o);
+});
+$("selExp").value = state.expIdx;
+syncExperimentUI();
+$("txtShader").value = DEFAULT_FRAG;
+applyCompile(DEFAULT_FRAG);
+renderTechniques();
+
+$("selExp").onchange = (e) => { state.expIdx = +e.target.value; syncExperimentUI(); };
+$("selSub").onchange = (e) => { state.subMode = +e.target.value; };
+$("selLeft").onchange = (e) => { state.leftSub = +e.target.value; };
+$("selRight").onchange = (e) => { state.rightSub = +e.target.value; };
+$("chkSplit").onchange = (e) => { state.splitEnable = e.target.checked; };
+$("selSteps").onchange = (e) => { state.steps = +e.target.value; $("valSteps").textContent = state.steps; };
+$("rngScale").oninput = (e) => { state.scale = +e.target.value; $("valScale").textContent = state.scale.toFixed(2) + "×"; };
+$("selDiag").onchange = (e) => { state.diag = +e.target.value; };
+$("selCam").onchange = (e) => { state.cam = e.target.value; };
+$("inpSeed").onchange = (e) => { state.seed = +e.target.value || 0; };
+$("rngElev").oninput = (e) => { state.elev = +e.target.value; $("valElev").textContent = state.elev + "°"; };
+$("rngAzim").oninput = (e) => { state.azim = +e.target.value; $("valAzim").textContent = state.azim + "°"; };
+$("rngCov").oninput = (e) => { state.coverage = +e.target.value; $("valCov").textContent = state.coverage.toFixed(2); };
+$("btnPause").onclick = () => { state.paused = !state.paused; $("btnPause").textContent = state.paused ? "Resume" : "Pause"; };
+$("btnCompile").onclick = () => applyCompile($("txtShader").value);
+$("btnResetShader").onclick = () => { $("txtShader").value = DEFAULT_FRAG; applyCompile(DEFAULT_FRAG); };
+$("btnError").onclick = measureRmseVs256;
+$("btnBenchmark").onclick = runBenchmark;
+$("btnScreenshot").onclick = () => {
+  const a = document.createElement("a");
+  a.download = `EARTH_SKY_${EXPERIMENTS[state.expIdx].id}_${state.steps}s.png`;
+  a.href = canvas.toDataURL("image/png");
+  a.click();
+};
+$("btnExportJson").onclick = () => {
+  const data = lastBenchReport || { studio: "EARTH SKY Studio v0.01", note: "Run Benchmark first for full table", state };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.download = `EARTH_SKY_report_${EXPERIMENTS[state.expIdx].id}.json`;
+  a.href = URL.createObjectURL(blob);
+  a.click();
+};
+$("tabShader").onclick = () => { $("tabShader").classList.add("active"); $("tabTech").classList.remove("active"); $("paneShader").style.display = "block"; $("paneTech").style.display = "none"; };
+$("tabTech").onclick = () => { $("tabTech").classList.add("active"); $("tabShader").classList.remove("active"); $("paneTech").style.display = "block"; $("paneShader").style.display = "none"; };
+$("inpTechSearch").oninput = (e) => renderTechniques(e.target.value);
+canvas.addEventListener("pointermove", (e) => {
+  if (state.splitEnable && e.buttons === 1) {
+    const r = canvas.getBoundingClientRect();
+    state.split = Math.min(0.98, Math.max(0.02, (e.clientX - r.left) / r.width));
+  }
+});
+
+// Render loop with optional real GPU timer query
+let pendingQuery = null, gpuMs = null, cpuMs = 0, lastT = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastT) / 1000);
+  lastT = now;
+  if (!state.paused) state.time += dt;
+
+  if (timerExt && pendingQuery) {
+    const avail = gl.getQueryParameter(pendingQuery, gl.QUERY_RESULT_AVAILABLE);
+    const disjoint = gl.getParameter(timerExt.GPU_DISJOINT_EXT);
+    if (avail && !disjoint) {
+      gpuMs = gl.getQueryParameter(pendingQuery, gl.QUERY_RESULT) / 1e6;
+      gl.deleteQuery(pendingQuery); pendingQuery = null;
+    }
+  }
+  const c0 = performance.now();
+  let q = null;
+  if (timerExt && !pendingQuery) {
+    q = gl.createQuery();
+    gl.beginQuery(timerExt.TIME_ELAPSED_EXT, q);
+  }
+  drawFrame();
+  if (q) { gl.endQuery(timerExt.TIME_ELAPSED_EXT); pendingQuery = q; }
+  cpuMs = performance.now() - c0;
+
+  $("hud").textContent =
+    `${EXPERIMENTS[state.expIdx].id} | ${canvas.width}×${canvas.height} | ${state.steps} steps\n` +
+    `GPU: ${gpuMs != null ? gpuMs.toFixed(2) + " ms" : "n/a"} | CPU submit: ${cpuMs.toFixed(2)} ms | seed: ${state.seed}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+</script>
+</body>
+</html>

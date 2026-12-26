@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>EARTH SKY Studio v0.01 — Wave 1</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="layout">
+    <header>
+      <div style="display:flex;align-items:center;">
+        <h1>EARTH SKY Studio v0.01</h1>
+        <span class="badge">Wave 1 · WebGL2</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;font-size:11px;color:var(--muted);">
+        <span id="gpuBadge">GPU Timer: probing…</span>
+        <button id="btnScreenshot" style="width:auto;padding:4px 10px;">Export PNG</button>
+        <button id="btnBenchmark" class="primary" style="width:auto;padding:4px 10px;">Run Benchmark</button>
+      </div>
+    </header>
+
+    <aside class="panel">
+      <div class="group">
+        <h2>Experiment</h2>
+        <select id="selExp"></select>
+        <label>Active Variant</label>
+        <select id="selSub"></select>
+        <div id="mathNote" class="math-note"></div>
+      </div>
+
+      <div class="group">
+        <h2>Split-Screen Comparison</h2>
+        <label style="justify-content:flex-start;gap:8px;">
+          <input type="checkbox" id="chkSplit" style="width:auto;" /> Enable A/B Split Divider
+        </label>
+        <div class="row">
+          <div>
+            <label>Left</label>
+            <select id="selLeft"></select>
+          </div>
+          <div>
+            <label>Right</label>
+            <select id="selRight"></select>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h2>Sampling & Quality</h2>
+        <label>Reference Steps <span class="val" id="valSteps">64</span></label>
+        <select id="selSteps">
+          <option value="8">8 steps</option>
+          <option value="16">16 steps</option>
+          <option value="32">32 steps</option>
+          <option value="64" selected>64 steps</option>
+          <option value="128">128 steps</option>
+          <option value="256">256 steps</option>
+        </select>
+        <label>Resolution Scale <span class="val" id="valScale">1.00×</span></label>
+        <input id="rngScale" type="range" min="0.25" max="1.0" step="0.05" value="1.0" />
+        <label>Diagnostic View</label>
+        <select id="selDiag">
+          <option value="0">Beauty Pass</option>
+          <option value="1">Step Count Heatmap</option>
+          <option value="2">Transmittance (T)</option>
+          <option value="3">Noise Evaluations Heatmap</option>
+        </select>
+      </div>
+
+      <div class="group">
+        <h2>Camera, Weather & Sun</h2>
+        <label>Fixed Camera Preset</label>
+        <select id="selCam">
+          <option value="cumulus">Low Cumulus Hero</option>
+          <option value="horizon">Horizon Sunset</option>
+          <option value="silver">Silver Lining (Into Sun)</option>
+          <option value="zenith">Looking Up / Zenith</option>
+        </select>
+        <label>Weather Seed</label>
+        <input id="inpSeed" type="number" value="42" step="1" />
+        <label>Sun Elevation <span class="val" id="valElev">24°</span></label>
+        <input id="rngElev" type="range" min="2" max="80" step="1" value="24" />
+        <label>Sun Azimuth <span class="val" id="valAzim">28°</span></label>
+        <input id="rngAzim" type="range" min="-180" max="180" step="1" value="28" />
+        <label>Cloud Coverage <span class="val" id="valCov">0.56</span></label>
+        <input id="rngCov" type="range" min="0.1" max="0.95" step="0.01" value="0.56" />
+        <div class="row">
+          <button id="btnPause">Pause</button>
+          <button id="btnError">Measure RMSE vs 256</button>
+        </div>
+      </div>
+
+      <div class="group" style="border-bottom:none;">
+        <h2>Error & Export</h2>
+        <div id="metricsBox" class="math-note" style="margin-top:0;">Click "Measure RMSE vs 256" or "Run Benchmark" to record numerical results.</div>
+        <button id="btnExportJson" style="margin-top:8px;">Download JSON Report</button>
+      </div>
+    </aside>
+
+    <main class="viewport">
+      <canvas id="glCanvas"></canvas>
+      <div class="hud" id="hud">Initializing WebGL2…</div>
+    </main>
+
+    <aside class="panel right">
+      <div class="tabs">
+        <button id="tabShader" class="active">Shader Editor</button>
+        <button id="tabTech">26 Techniques</button>
+      </div>
+      <div id="paneShader">
+        <div style="display:flex;gap:6px;margin-bottom:6px;">
+          <button id="btnCompile" class="primary">Recompile GLSL</button>
+          <button id="btnResetShader">Reset</button>
+        </div>
+        <textarea id="txtShader" class="code" spellcheck="false"></textarea>
+        <div id="shaderStatus" class="ok-box">Compiled cleanly.</div>
+        <div id="shaderError" class="error-box"></div>
+      </div>
+      <div id="paneTech" style="display:none;">
+        <input id="inpTechSearch" type="text" placeholder="Search ES-ID, name, category, status…" style="margin-bottom:8px;" />
+        <div id="techList"></div>
+      </div>
+    </aside>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>EARTH SKY Studio v0.04 — Spherical Multi-Layer</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="layout" id="layout">
+    <header>
+      <div class="left-h">
+        <h1>EARTH SKY Studio v0.04</h1>
+        <span class="badge">Spherical 3-Layer · Reproj · Sun Cache</span>
+      </div>
+      <div class="right-h">
+        <span class="gpu-tag" id="gpuBadge">GPU: probing…</span>
+        <button id="btnScreenshot">PNG</button>
+        <button id="btnBenchmark" class="primary">Run Matrix</button>
+        <button id="btnToggleEditor">Editor [E]</button>
+      </div>
+    </header>
+
+    <aside class="panel">
+      <div class="group">
+        <h2>Look Presets (1-Click)</h2>
+        <div class="pills" id="presetPills"></div>
+      </div>
+
+      <div class="group">
+        <h2>Cloud Layers & World</h2>
+        <div class="pills">
+          <button id="btnCumulus" class="pill green active">Cumulus 3D</button>
+          <button id="btnAlto" class="pill green active">Altocumulus</button>
+          <button id="btnCirrus" class="pill green active">Ice Cirrus</button>
+          <button id="btnGround" class="pill green active">Ground+Shd</button>
+          <button id="btnPhysSky" class="pill green active">Phys Sky</button>
+        </div>
+      </div>
+
+      <div class="group">
+        <h2>Experiment</h2>
+        <div class="pills" id="expPills"></div>
+        <h2 style="margin-top:8px;">Active Variant</h2>
+        <div class="pills" id="subPills"></div>
+        <div id="mathNote" class="math-note"></div>
+      </div>
+
+      <div class="group">
+        <h2>
+          <span>Split A/B Compare</span>
+          <button id="btnSplit" class="pill amber" style="padding:2px 8px;">Off [S]</button>
+        </h2>
+        <div id="splitControls" style="display:none;margin-top:5px;">
+          <div style="font-size:10px;color:var(--muted);margin-bottom:2px;">Left Side</div>
+          <div class="pills" id="leftPills"></div>
+          <div style="font-size:10px;color:var(--muted);margin:5px 0 2px;">Right Side</div>
+          <div class="pills" id="rightPills"></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h2>Look, Curl & Contrast</h2>
+        <label>Exposure <span class="val" id="valExp">1.00</span></label>
+        <input id="rngExp" type="range" min="0.4" max="2.0" step="0.02" value="1.00" />
+        <label>Contrast <span class="val" id="valCon">1.12</span></label>
+        <input id="rngCon" type="range" min="0.7" max="1.8" step="0.02" value="1.12" />
+        <label>Cloud Density <span class="val" id="valDen">1.85</span></label>
+        <input id="rngDen" type="range" min="0.5" max="3.5" step="0.05" value="1.85" />
+        <label>Shadow Depth <span class="val" id="valShd">1.45</span></label>
+        <input id="rngShd" type="range" min="0.3" max="2.8" step="0.05" value="1.45" />
+        <label>Silver Lining <span class="val" id="valSil">0.55</span></label>
+        <input id="rngSil" type="range" min="0.0" max="2.0" step="0.05" value="0.55" />
+        <label>Detail Erosion <span class="val" id="valEro">0.28</span></label>
+        <input id="rngEro" type="range" min="0.05" max="0.45" step="0.01" value="0.28" />
+        <label>Curl Turbulence <span class="val" id="valCurl">0.22</span></label>
+        <input id="rngCurl" type="range" min="0.00" max="0.55" step="0.01" value="0.22" />
+        <label>Horizon Fade <span class="val" id="valHaz">0.14</span></label>
+        <input id="rngHaz" type="range" min="0.02" max="0.40" step="0.01" value="0.14" />
+      </div>
+
+      <div class="group">
+        <h2>Camera, Sun & Weather</h2>
+        <div class="pills" id="camPills"></div>
+        <div class="hint">Drag canvas to orbit · [R] reset · [Space] pause</div>
+        <label style="margin-top:6px;">Sun Elevation <span class="val" id="valElev">28°</span></label>
+        <input id="rngElev" type="range" min="1" max="80" step="1" value="28" />
+        <label>Sun Azimuth <span class="val" id="valAzim">24°</span></label>
+        <input id="rngAzim" type="range" min="-180" max="180" step="1" value="24" />
+        <label>Cloud Coverage <span class="val" id="valCov">0.44</span></label>
+        <input id="rngCov" type="range" min="0.10" max="0.90" step="0.02" value="0.44" />
+        <div class="row">
+          <input id="inpSeed" type="number" value="42" step="1" title="Weather seed" />
+          <div class="pills" style="flex-wrap:nowrap;">
+            <button id="btnRebuild" style="flex:1;">Seed</button>
+            <button id="btnPause" class="pill">Pause</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h2>Noise Atlas, Scale & FPS</h2>
+        <div class="pills" id="srcPills">
+          <button class="pill active" data-src="1">3D Atlas</button>
+          <button class="pill" data-src="0">fbm4</button>
+          <button class="pill active" data-sz="64">64³</button>
+          <button class="pill" data-sz="32">32³</button>
+        </div>
+        <label>Resolution Scale <span class="val" id="valScale">1.00×</span></label>
+        <input id="rngScale" type="range" min="0.25" max="1.0" step="0.05" value="1.0" />
+        <label style="margin-top:5px;">FPS Limiter</label>
+        <div class="pills" id="fpsPills"></div>
+        <label>Reproj Blend (EXP-07) <span class="val" id="valTemp">0.14</span></label>
+        <input id="rngTemp" type="range" min="0.05" max="1.0" step="0.01" value="0.14" />
+        <div id="atlasStats" class="math-note mono" style="border-left-color:var(--accent);">Building 3D atlas…</div>
+      </div>
+
+      <div class="group" style="border-bottom:none;">
+        <h2>RM Step Score & Export</h2>
+        <div class="row" style="margin-top:0;">
+          <button id="btnScore" class="primary">Score Steps</button>
+          <button id="btnError">Error vs Ref</button>
+        </div>
+        <button id="btnExportJson" style="width:100%;margin-top:5px;">Download JSON Report</button>
+        <div id="metricsBox" class="math-note mono">Auto-scoring RM steps every ~1.2s…</div>
+      </div>
+    </aside>
+
+    <main class="viewport">
+      <canvas id="glCanvas"></canvas>
+      <div class="hud" id="hud">Initializing WebGL2…</div>
+      <div class="bottom-bar">
+        <span class="lbl">Steps</span>
+        <div class="pills" id="stepsPills"></div>
+        <span class="sep"></span>
+        <span class="lbl">View</span>
+        <div class="pills" id="diagPills"></div>
+      </div>
+    </main>
+
+    <aside class="panel right" id="rightPanel">
+      <div class="tabs">
+        <button id="tabShader" class="active">Shader Editor</button>
+        <button id="tabTech">26 Techniques</button>
+      </div>
+      <div id="paneShader">
+        <div style="display:flex;gap:6px;margin-bottom:6px;">
+          <button id="btnCompile" class="primary" style="flex:1;">Recompile GLSL</button>
+          <button id="btnResetShader">Reset</button>
+        </div>
+        <textarea id="txtShader" class="code" spellcheck="false"></textarea>
+        <div id="shaderStatus" class="ok-box">Compiled cleanly.</div>
+        <div id="shaderError" class="error-box"></div>
+      </div>
+      <div id="paneTech" style="display:none;overflow-y:auto;">
+        <input id="inpTechSearch" type="text" placeholder="Search ES-ID, name, wave, status…" style="margin-bottom:8px;" />
+        <div id="techList"></div>
+      </div>
+    </aside>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
